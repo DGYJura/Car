@@ -1,7 +1,8 @@
 // Машина, моторний відсік, колеса, знімні деталі та болти
 const car = new THREE.Group(); scene.add(car);
 const paint = new THREE.MeshPhysicalMaterial({ color: '#c0392b', metalness: 0.45, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.15 });
-const glass = new THREE.MeshPhysicalMaterial({ color: '#8fc4dd', metalness: 0.3, roughness: 0.05, transparent: true, opacity: 0.45 });
+const glass = new THREE.MeshPhysicalMaterial({ color: '#8fc4dd', metalness: 0.3, roughness: 0.05, transparent: true, opacity: 0.25, side: THREE.DoubleSide });
+const tag = (o, data) => o.traverse(x => Object.assign(x.userData, data));
 const lamp = c => new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 0.25, roughness: 0.15, metalness: 0.4 });
 
 // форма збоку (z, y), видавлена по ширині від x0 до x0+width
@@ -17,31 +18,37 @@ side.lineTo(0.9, 0.3); side.absarc(1.35, 0.33, 0.45, Math.PI, 0, true);
 side.lineTo(2.04, 0.38);
 side.quadraticCurveTo(2.1, 0.8, 1.98, 0.93);
 side.quadraticCurveTo(1.4, 1.06, 0.62, 1.07);
-side.lineTo(-1.55, 1.07);
+[[0.55, 1.07], [0.55, 0.4], [-0.4, 0.4], [-0.4, 1.07], [-1.55, 1.07]].forEach(p => side.lineTo(...p));   // проріз дверей
 side.quadraticCurveTo(-2.0, 1.05, -2.07, 0.9);
 side.lineTo(-2.05, 0.36);
 profile(side, -0.9, 0.11, paint);
 profile(side, 0.79, 0.11, paint);
-rbox(car, 1.6, 0.7, 2.6, 0.04, paint, 0, 0.66, -0.68);               // середина і багажник
+rbox(car, 1.6, 0.76, 1.32, 0.04, paint, 0, 0.69, -1.32);              // багажник
+box(car, 1.6, 0.05, 1.31, '#1b1e23', 0, 0.36, 0);                     // підлога салону
 box(car, 1.46, 0.05, 1.45, '#1b1e23', 0, 0.36, 1.3);                  // дно відсіку
-box(car, 1.56, 0.58, 0.06, '#1b1e23', 0, 0.68, 0.62);                 // щит моторного відсіку
+box(car, 1.58, 0.68, 0.06, '#1b1e23', 0, 0.73, 0.62);                 // щит моторного відсіку
 [-0.755, 0.755].forEach(x => box(car, 0.02, 0.45, 1.3, '#15171a', x, 0.62, 1.3)); // підкрилки
 
 // салон
-const green = new THREE.Shape();
-green.moveTo(0.6, 1.05); green.lineTo(0.08, 1.52); green.lineTo(-1.05, 1.54); green.lineTo(-1.55, 1.05);
-profile(green, -0.76, 1.52, glass);
+[[0.6, 1.06, 0.08, 1.53], [-1.05, 1.54, -1.55, 1.06]].forEach(([z1, y1, z2, y2]) => {   // лобове і заднє скло
+  const g = box(car, 1.5, Math.hypot(z2 - z1, y2 - y1), 0.01, '#000', 0, (y1 + y2) / 2, (z1 + z2) / 2);
+  g.material = glass; g.rotation.x = Math.atan2(z2 - z1, y2 - y1);
+});
+[-0.76, 0.76].forEach(x => { box(car, 0.01, 0.46, 0.55, '#000', x, 1.29, -0.8).material = glass; });
 rbox(car, 1.6, 1.2, 0.07, 0.03, paint, 0, 1.55, -0.48).rotation.x = Math.PI / 2; // дах
 const pillar = (x, z1, y1, z2, y2) => { const b = box(car, 0.08, Math.hypot(z2 - z1, y2 - y1), 0.07, '#000', x, (y1 + y2) / 2, (z1 + z2) / 2); b.material = paint; b.rotation.x = Math.atan2(z2 - z1, y2 - y1); };
 [-0.77, 0.77].forEach(x => { pillar(x, 0.6, 1.06, 0.08, 1.54); pillar(x, -0.5, 1.06, -0.5, 1.54); pillar(x, -1.55, 1.06, -1.05, 1.55); });
-[-0.35, 0.35].forEach(x => { rbox(car, 0.42, 0.45, 0.13, 0.06, '#2b2f36', x, 1.14, -0.55); rbox(car, 0.2, 0.15, 0.1, 0.04, '#2b2f36', x, 1.42, -0.57); });
-torus(car, 0.15, 0.022, '#111', -0.35, 1.13, 0.2).rotation.x = -0.3;
+[-0.35, 0.35].forEach(x => {          // сидіння (x > 0 — водійське)
+  const seat = [rbox(car, 0.42, 0.45, 0.13, 0.06, '#2b2f36', x, 1.14, -0.55), rbox(car, 0.2, 0.15, 0.1, 0.04, '#2b2f36', x, 1.42, -0.57),
+    rbox(car, 0.42, 0.14, 0.42, 0.05, '#2b2f36', x, 0.85, -0.3)];
+  box(car, 0.3, 0.4, 0.3, '#15171a', x, 0.58, -0.3);
+  if (x > 0) seat.forEach(o => tag(o, { seat: true }));
+});
+const wheelRim = torus(car, 0.15, 0.022, '#111', 0.35, 1.13, 0.2); wheelRim.rotation.x = -0.3; tag(wheelRim, { dash: true });
 // дзеркала, ручки, стики дверей, двірники
 [-1, 1].forEach(s => {
-  box(car, 0.14, 0.04, 0.05, '#111', s * 0.93, 1.09, 0.42);
-  rbox(car, 0.1, 0.13, 0.19, 0.035, paint, s * 1.03, 1.12, 0.42);
-  [-0.15, -0.95].forEach(z => box(car, 0.025, 0.035, 0.16, '#dfe5ec', s * 0.91, 0.9, z, 0.8, 0.2));
-  [0.55, -0.4, -1.0].forEach(z => box(car, 0.006, 0.6, 0.008, '#200', s * 0.904, 0.7, z));
+  box(car, 0.025, 0.035, 0.16, '#dfe5ec', s * 0.91, 0.9, -0.95, 0.8, 0.2);
+  box(car, 0.006, 0.6, 0.008, '#200', s * 0.904, 0.7, -1.0);
   box(car, 0.03, 0.08, 1.75, '#1a1c20', s * 0.9, 0.36, 0);
 });
 [-0.55, 0.12].forEach(x => tube(car, [[x, 1.09, 0.66], [x + 0.45, 1.13, 0.56]], 0.009, '#111'));
@@ -51,8 +58,10 @@ box(car, 1.2, 0.08, 0.03, '#111', 0, 0.39, 2.125);
 box(car, 1.56, 0.34, 0.05, '#14161a', 0, 0.73, 1.99);
 for (let i = 0; i < 4; i++) box(car, 0.82, 0.022, 0.03, '#dfe5ec', 0, 0.63 + i * 0.065, 2.02, 0.85, 0.2);
 [-1, 1].forEach(s => {
-  rbox(car, 0.33, 0.19, 0.08, 0.06, lamp('#fff4cf'), s * 0.62, 0.75, 2.02);
-  torus(car, 0.055, 0.012, '#dfe5ec', s * 0.62, 0.75, 2.065, 0.8, 0.2);
+  rbox(car, 0.36, 0.23, 0.08, 0.05, mat('#cfd6de', 0.8, 0.25), s * 0.61, 0.75, 2.01);   // фара
+  cylZ(car, 0.085, 0.02, '#15171a', s * 0.61, 0.75, 2.055, 32);
+  cylZ(car, 0.07, 0.025, '#fff', s * 0.61, 0.75, 2.062, 32).material = lamp('#fff4cf');
+  torus(car, 0.085, 0.008, '#dfe5ec', s * 0.61, 0.75, 2.066, 0.8, 0.2);
   rbox(car, 0.09, 0.06, 0.04, 0.02, lamp('#ff9a1f'), s * 0.76, 0.6, 2.01);
   cylZ(car, 0.05, 0.03, '#f5f1d8', s * 0.68, 0.46, 2.13);
   rbox(car, 0.35, 0.18, 0.06, 0.04, lamp('#b01515'), s * 0.62, 0.85, -2.06);
@@ -67,12 +76,39 @@ mesh(new THREE.PlaneGeometry(0.48, 0.12), plateMat, car, 0, 0.5, 2.135);
 mesh(new THREE.PlaneGeometry(0.48, 0.12), plateMat, car, 0, 0.55, -2.115).rotation.y = Math.PI;
 
 const hood = new THREE.Group(); hood.position.set(0, 1.09, 0.62); car.add(hood);
-const HOOD_CLOSED = 0.065;
+const HOOD_CLOSED = 0.085;
 hood.rotation.x = HOOD_CLOSED;
 rbox(hood, 1.58, 1.43, 0.045, 0.02, paint, 0, 0, 0.715).rotation.x = Math.PI / 2;
 [-0.4, 0.4].forEach(x => box(hood, 0.02, 0.012, 1.2, '#7a1f16', x, 0.026, 0.72, 0.5));
 box(hood, 1.4, 0.02, 1.2, '#2a2d33', 0, -0.03, 0.72);
 let hoodOpen = false;
+rbox(car, 1.6, 0.09, 0.09, 0.02, paint, 0, 0.91, 1.975);               // планка під капотом
+
+/* ---------- Двері ---------- */
+const doors = [-1, 1].map(s => {
+  const g = new THREE.Group(); g.position.set(s * 0.855, 0, 0.55); car.add(g);
+  box(g, 0.08, 0.66, 0.952, '#000', 0, 0.735, -0.476).material = paint;
+  box(g, 0.02, 0.5, 0.82, '#2b2f36', -s * 0.047, 0.72, -0.475);       // обшивка
+  box(g, 0.05, 0.06, 0.4, '#15171a', -s * 0.075, 0.82, -0.55);        // підлокітник
+  box(g, 0.025, 0.035, 0.16, '#dfe5ec', s * 0.055, 0.9, -0.7, 0.8, 0.2);
+  box(g, 0.12, 0.05, 0.09, '#111', s * 0.085, 1.04, -0.1);            // дзеркало
+  rbox(g, 0.12, 0.13, 0.17, 0.035, paint, s * 0.17, 1.09, -0.1);
+  box(g, 0.09, 0.09, 0.006, '#cfe6f5', s * 0.17, 1.09, -0.19, 0.9, 0.1);
+  const sh = new THREE.Shape();
+  [[-0.02, 1.07], [-0.47, 1.49], [-0.93, 1.5], [-0.93, 1.07]].forEach((p, i) => sh[i ? 'lineTo' : 'moveTo'](...p));
+  const geo = new THREE.ShapeGeometry(sh); geo.rotateY(-Math.PI / 2);
+  mesh(geo, glass, g, -s * 0.07).castShadow = false;
+  const d = { g, open: false, angle: -s * 1.05 };
+  tag(g, { door: d });
+  return d;
+});
+
+/* ---------- Панель приладів ---------- */
+tag(rbox(car, 1.6, 0.2, 0.18, 0.04, mat('#1b1e23'), 0, 0.94, 0.5), { dash: true });
+const dashCanvas = document.createElement('canvas'); dashCanvas.width = 512; dashCanvas.height = 200;
+const dashTex = new THREE.CanvasTexture(dashCanvas);
+const screen3d = mesh(new THREE.PlaneGeometry(0.38, 0.15), new THREE.MeshBasicMaterial({ map: dashTex }), car, 0.35, 1.0, 0.4);
+screen3d.rotation.y = Math.PI; tag(screen3d, { dash: true });
 
 /* ---------- Колеса ---------- */
 function wheelModel(g, s) {          // центр у (0,0,0), зовнішній бік дивиться в бік s по X

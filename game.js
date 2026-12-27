@@ -20,6 +20,19 @@ let carry = null;                 // деталь у руках: { id, fresh }
 const stored = {};                // деталі на верстаку
 const owned = new Set(['hand']);
 let diagnosed = false, ignition = false, sitting = null, inPit = null, crouch = false, drawn = '';
+let energy = 100, sleeping = false;
+const rust = new THREE.MeshStandardMaterial({ color: '#8a3f12', roughness: 1, metalness: 0.2 });
+function setRust(b, on) {
+  b.rusty = on;
+  b.spin.children[0].traverse(o => { if (o.isMesh) { o.userData.orig ||= o.material; o.material = on ? rust : o.userData.orig; } });
+}
+function sleep() {
+  if (sleeping) return;
+  if (energy > 80) return say('Ти ще не хочеш спати.');
+  if (carry) return say('Спочатку поклади деталь.');
+  sleeping = true; $('fade').classList.add('on');
+  setTimeout(() => { energy = 100; $('fade').classList.remove('on'); sleeping = false; say('Виспався! Сил повно.'); }, 3500);
+}
 
 const step = () => queue[pos];
 function say(t) { $('msg').textContent = t; msgTime = 4; }
@@ -42,6 +55,7 @@ function startJob(j) {
   diagnosed = false; ignition = false; sitting = null; drawn = '';
   if (inPit) { player.copy(inPit); inPit = null; }
   doors.forEach(d => d.open = false);
+  Object.values(GROUPS).forEach(G => G.list.forEach(b => setRust(b, false)));
   setup();
 }
 function setup() {
@@ -50,7 +64,7 @@ function setup() {
   if (!diagnosed) return hud();
   const s = step();
   if (!s) return;
-  if (s.b) { todo = [...GROUPS[s.b].list]; todo.forEach(b => { b.glow.material.color.set('#ffd23f'); b.glow.visible = true; b.turns = 0; b.g.visible = true; }); }
+  if (s.b) { todo = [...GROUPS[s.b].list]; todo.forEach(b => { b.glow.material.color.set('#ffd23f'); b.glow.visible = true; b.turns = 0; b.g.visible = true; if (s.dir === 'out') setRust(b, Math.random() < 0.3); }); }
   hud();
 }
 function next() { beep(880, 0.12); pos++; if (!step()) { hud(); say('Все зібрано! Закрий капот.'); } setup(); }
@@ -124,6 +138,8 @@ function look() {
   if (u.lightSwitch) return { type: 'switch' };
   if (u.door) return { type: 'door', d: u.door };
   if (u.seat) return { type: 'seat' };
+  if (u.sofa) return { type: 'sofa' };
+  if (u.coffee) return { type: 'coffee' };
   if (u.pit) return { type: 'pit' };
   if (u.dash) return { type: 'dash' };
   for (let o = hit.object; o; o = o.parent) if (o === hood) return { type: 'hood' };
@@ -133,6 +149,9 @@ function hintFor(t) {
   if (!t) return '';
   if (t.type === 'switch') return lightsOn ? 'Вимкнути світло' : 'Увімкнути світло';
   if (t.type === 'door') return t.d.open ? 'Закрити двері' : 'Відкрити двері';
+  if (t.type === 'sofa') return 'Поспати';
+  if (t.type === 'coffee') return 'Випити кави';
+  if (t.type === 'bolt' && todo.includes(t.b) && t.b.rusty) return tool === 'spray' ? 'Пшикнути на іржу' : 'Заіржавів! Потрібен спрей';
   if (t.type === 'pit') return inPit ? 'Вилізти з ями' : 'Спуститись в яму';
   if (t.type === 'seat') return sitting ? '' : 'Сісти за кермо';
   if (t.type === 'dash') return tool === 'scan' ? 'Зчитати помилки' : ignition ? 'Вимкнути запалювання' : 'Увімкнути запалювання';
@@ -160,6 +179,8 @@ function press() {
     sitting = player.clone(); player.set(0.35, 1.36, -0.3); yaw = Math.PI; pitch = -0.45;
     return say('Натисни на панель, щоб увімкнути запалювання. C — вийти.');
   }
+  if (t.type === 'sofa') return sleep();
+  if (t.type === 'coffee') { if (energy > 90) return say('Досить кави.'); energy = Math.min(100, energy + 20); beep(520, 0.15); return say('Кава бадьорить: +20 сил.'); }
   if (t.type === 'pit') {
     if (inPit) return crouchKey();
     inPit = player.clone(); player.set(0, 0.05, -1.9); yaw = Math.PI; pitch = 0.5;
@@ -183,6 +204,12 @@ function press() {
   if (t.type === 'bolt') {
     if (!todo.includes(t.b)) return;
     if (carry) return say('Поклади деталь, потім крути.');
+    if (energy <= 0) return say('Ти засинаєш на ходу. Поспи на дивані або випий кави.');
+    if (t.b.rusty) {
+      if (tool !== 'spray') { beep(150, 0.2); return say('Болт заіржавів. Візьми спрей на верстаку й пшикни.'); }
+      setRust(t.b, false); beep(1500, 0.3); return say('Пшш... Відмокло! Тепер крути ключем.');
+    }
+    if (tool === 'spray') return say('Цей болт не заіржавів.');
     const G = GROUPS[s.b];
     const hand = s.dir === 'in' && t.b.turns < G.turns;
     if (tool !== G.tool && !(tool === 'hand' && hand)) { mistakes++; hud(); beep(150, 0.2); return say(`Не той інструмент. Потрібно: ${TOOLS[G.tool][0]}`); }
@@ -242,6 +269,7 @@ function release() {
 function boltDone(b) {
   const s = step();
   b.glow.visible = false; turning = null;
+  energy = Math.max(0, energy - 0.6);
   b.on = s.dir === 'in';
   if (!b.on) b.spin.visible = false;
   todo = todo.filter(x => x !== b);
@@ -314,16 +342,17 @@ function diagnose() {
 /* ---------- Панель приладів ---------- */
 const powered = () => ['plus', 'minus', 'battery'].every(id => PARTS[id].g.visible && !PARTS[id].g.position.lengthSq()) && GROUPS.plusB.list[0].on && GROUPS.minusB.list[0].on;
 function drawCluster() {
-  const power = ignition && powered(), fault = diagnosed && !step() ? '' : job.lamp;
+  const fixed = diagnosed && !step(), power = ignition && powered(), fault = fixed ? '' : job.lamp;
   if (power + fault === drawn) return;
+  if (power && fixed) [60, 75, 90, 85, 80].forEach((hz, i) => setTimeout(() => beep(hz, 0.25), i * 150));   // двигун завівся
   drawn = power + fault;
   const g = dashCanvas.getContext('2d');
   g.fillStyle = '#07090c'; g.fillRect(0, 0, 512, 200);
   if (power) {
     g.textAlign = 'center'; g.font = 'bold 52px system-ui';
     g.fillStyle = fault ? '#ffb020' : '#4cff7a'; g.fillText(fault || '✔ ВСЕ ДОБРЕ', 256, 85);
-    ['OIL', '(!)', '🔋', 'ENG', 'ABS'].forEach((n, i) => { g.fillStyle = fault && job.icon === n ? '#ffb020' : '#2b3440'; g.fillText(n, 56 + i * 100, 195); });
-    g.fillStyle = '#9fd4ff'; g.font = '34px system-ui'; g.fillText('0 об/хв    124 530 км', 256, 135);
+    ['OIL', '(!)', '🔋', 'ENG', 'ABS'].forEach((n, i) => { g.fillStyle = fault && job.icon === n ? '#ffb020' : '#2b3440'; g.fillText(n, 56 + i * 100, 220); });
+    g.fillStyle = '#9fd4ff'; g.font = '34px system-ui'; g.fillText(`${fixed ? 850 : 0} об/хв    124 530 км`, 256, 140);
   }
   dashTex.needsUpdate = true;
 }
@@ -347,7 +376,7 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyF' && !e.repeat) flash();
   if (e.code === 'KeyN' && !e.repeat) newClient();
   if (e.code === 'KeyQ' && !e.repeat) diagnose();
-  if (e.code.startsWith('Digit')) { const id = [...owned][+e.code.slice(5) - 1]; if (id) setTool(id); }
+  if (e.code.startsWith('Digit')) { const id = [...owned][(+e.code.slice(5) || 10) - 1]; if (id) setTool(id); }
 });
 addEventListener('keyup', e => { keys[e.code] = false; if (e.code === 'KeyE') release(); });
 addEventListener('blur', () => { for (const k in keys) keys[k] = false; release(); });
@@ -407,7 +436,9 @@ const SOLID = [[-1.05, 1.05, -2.15, 2.15], [-3.45, -2.55, -0.75, 2.35], [-3.25, 
 const blocked = (x, z) => Math.abs(x) > 5.6 || Math.abs(z) > 5.6 || SOLID.some(([a, b, c, d]) => x > a - 0.2 && x < b + 0.2 && z > c - 0.2 && z < d + 0.2);
 function walk(dt) {
   if (sitting) return;
+  if (sleeping) return;
   if (crouch || inPit) dt *= 0.5;
+  if (energy < 20) dt *= 0.6;
   let f = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0) - joy.y;
   let r = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0) + joy.x;
   const l = Math.max(1, Math.hypot(f, r)); f *= 2.4 * dt / l; r *= 2.4 * dt / l;
@@ -423,6 +454,10 @@ function update(dt) {
   if (!sitting && !inPit) player.y += ((crouch ? 1.05 : 1.65) - player.y) * Math.min(1, dt * 8);
   doors.forEach(d => d.g.rotation.y += ((d.open ? d.angle : 0) - d.g.rotation.y) * Math.min(1, dt * 6));
   drawCluster();
+  if (!sleeping && $('modal').classList.contains('hidden')) energy = Math.max(0, energy - dt / 6);
+  $('energyBar').style.width = energy + '%';
+  $('energyBar').style.background = energy < 25 ? '#e5484d' : '';
+  $('fade').style.setProperty('--tired', energy < 20 ? (20 - energy) / 40 : 0);
   prop.visible = hood.rotation.x < -1.1;
   camera.position.copy(player);
   camera.rotation.set(pitch, yaw, 0);

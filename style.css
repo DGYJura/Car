@@ -50,3 +50,7 @@ body.touch .side { width:112px; } body.touch kbd { display:none; }
 .orders { display:grid; grid-template-columns:repeat(auto-fill,minmax(240px,1fr)); gap:8px; }
 #card .orders button { display:flex; flex-direction:column; justify-content:space-between; gap:8px; margin:0; text-align:left; background:#2a323d; border:1px solid var(--line); border-left:4px solid var(--orange); font-weight:400; }
 .orders b { font:400 15px var(--head); color:var(--yellow); }
+#energy { top:12px; right:12px; width:152px; font-size:13px; pointer-events:none; }
+#fade { position:fixed; inset:0; z-index:8; pointer-events:none; display:flex; align-items:center; justify-content:center; background:rgb(0 0 0 / var(--tired, 0)); transition:background 1.2s; }
+#fade span { font:400 40px var(--head); opacity:0; transition:opacity 1s; }
+#fade.on { background:#000; pointer-events:auto; } #fade.on span { opacity:1; }

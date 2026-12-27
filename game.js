@@ -1,336 +1,369 @@
-const $ = id => document.getElementById(id);
-const SAVE = 'sto_save_v1';
-let S = { money: 0, rep: 0, done: 0, up: {} };
-try { S = { ...S, ...JSON.parse(localStorage.getItem(SAVE)) }; } catch (e) {}
+/* ================= РЕМОНТИ ================= */
+const B = id => ({ b: id }), P = id => ({ p: id }), L = { lift: true };
+const JOBS = [
+  { title: 'Заміна повітряного фільтра', pay: 500, say: 'Машина стала тупа і погано розганяється.', steps: [B('airScrews'), P('airCover'), P('airFilter')] },
+  { title: 'Заміна гальмівних колодок', pay: 1800, say: 'Коли гальмую, спереду справа скрипить і скрегоче.', steps: [L, B('lugs'), P('wheel'), B('calB'), P('caliper'), P('pads')] },
+  { title: 'Заміна акумулятора', pay: 800, say: 'Зранку тільки клацає і не заводиться.', steps: [B('minusB'), P('minus'), B('plusB'), P('plus'), B('clampB'), P('clamp'), P('battery')] },
+  { title: 'Заміна свічок запалювання', pay: 1500, say: 'Двигун троїть і горить Check Engine.', steps: [B('engNuts'), P('engCover'), B('coilB'), P('coils'), B('plugs')] },
+  { title: 'Заміна генератора', pay: 2400, say: 'Горить лампочка акумулятора, на ходу все гасне.', steps: [B('minusB'), P('minus'), B('tension'), P('belt'), B('altB'), P('alternator')] },
+];
 
-let client, job, W; // W — стан поточного ремонту
-const level = () => 1 + Math.floor(S.done / 2);
-const pick = a => a[Math.floor(Math.random() * a.length)];
+let money = 0, done = 0;
+try { ({ money = 0, done = 0 } = JSON.parse(localStorage.getItem('sto3d')) || {}); } catch (e) {}
+let job = null, queue = [], pos = 0, todo = [], mistakes = 0, tool = 'hand', msgTime = 0;
+let lifted = false;
+let carry = null;                 // деталь у руках: { id, fresh }
+const stored = {};                // деталі на верстаку
+const owned = new Set(['hand']);
 
-function save() {
-  try { localStorage.setItem(SAVE, JSON.stringify(S)); } catch (e) {}
-  $('money').textContent = S.money;
-  $('rep').textContent = S.rep;
-  $('level').textContent = level();
-}
-
-function say(t, cls = '') { $('msg').textContent = t; $('msg').className = cls; }
-
-let audio;
-function beep(freq, dur = 0.05) {
+const step = () => queue[pos];
+function say(t) { $('msg').textContent = t; msgTime = 4; }
+function beep(f, d = 0.04) {
   try {
-    audio = audio || new AudioContext();
-    const o = audio.createOscillator(), g = audio.createGain();
-    o.frequency.value = freq; g.gain.value = 0.05;
-    o.connect(g); g.connect(audio.destination);
-    o.start(); o.stop(audio.currentTime + dur);
+    beep.a ||= new AudioContext();
+    const o = beep.a.createOscillator(), g = beep.a.createGain();
+    o.frequency.value = f; g.gain.value = 0.04; o.connect(g); g.connect(beep.a.destination); o.start(); o.stop(beep.a.currentTime + d);
   } catch (e) {}
 }
 
-function modal(html) { $('modalBody').innerHTML = html; $('modal').classList.remove('hidden'); }
-function closeModal() { $('modal').classList.add('hidden'); }
-
-/* ---------- Клієнти ---------- */
-function carSvg(color) {
-  return `<svg viewBox="0 0 260 100"><path d="M10 70 L14 48 L60 42 L95 14 L175 14 L212 42 L248 50 L252 70 Z" fill="${color}"/>
-    <path d="M100 20 H132 V42 H72 Z M142 20 H172 L198 42 H142 Z" fill="#bfe3f5"/>
-    ${[62, 198].map(x => `<circle cx="${x}" cy="72" r="24" fill="#111"/><circle cx="${x}" cy="72" r="11" fill="#bbb"/>`).join('')}</svg>`;
-}
-
-function newClient() {
-  const open = JOBS.filter(j => j.level <= level());
-  client = {
-    name: pick(['Петро', 'Оксана', 'Василь', 'Марія', 'Тарас', 'Дід Микола', 'Ірина', 'Богдан']),
-    car: pick(['стареньке купе', 'сімейний седан', 'робочий універсал', 'міський хетчбек']),
-    job: pick(open.filter(j => j !== job).length ? open.filter(j => j !== job) : open),
-    missed: false,
-  };
-  $('work').classList.add('hidden');
-  $('garage').classList.remove('hidden');
-  $('road').innerHTML = carSvg(pick(['#d9534f', '#3b82c4', '#e8c547', '#5aa469', '#ddd', '#8e5bb5']));
-
-  const others = JOBS.filter(j => j !== client.job).sort(() => Math.random() - 0.5).slice(0, 2);
-  const options = [client.job, ...others].sort(() => Math.random() - 0.5);
-  $('order').innerHTML = `<h2>${client.name}: ${client.car}</h2><p>«${client.job.complaint}»</p><p><b>Твій діагноз?</b></p>` +
-    options.map(j => `<button class="opt" data-id="${j.id}">${j.title}</button>`).join('') + '<p id="diag"></p>';
-
-  $('order').querySelectorAll('.opt').forEach(b => b.onclick = () => {
-    if (b.dataset.id === client.job.id) return startJob(client.job);
-    client.missed = true;
-    b.disabled = true;
-    b.style.opacity = 0.4;
-    $('diag').textContent = '❌ Не схоже. Перечитай скаргу. Бонус за діагностику втрачено.';
-  });
-}
-
-/* ---------- Ремонт ---------- */
 function startJob(j) {
-  job = j;
-  // збираємо повний список: розбирання + збирання у зворотному порядку
-  const out = j.steps.map((s, i) => ({ ...s, i, dir: 'out' })).filter(s => s.t !== 'hold' || s.out);
-  const back = j.steps.map((s, i) => ({ ...s, i, dir: 'in' })).filter(s => s.t !== 'hold' || s.back).reverse();
-  const staged = back.flatMap(s => s.stages ? s.stages.map((nm, n) => ({ ...s, nm, stage: n })) : [s]);
-  W = {
-    queue: [...out, ...staged], tray: 0, pos: 0, mistakes: 0, tool: 'hand', bolt: null,
-    // installed[i] — що зараз стоїть на машині
-    installed: j.steps.map(s => s.t === 'bolt' ? s.at.map(() => true) : [true]),
-    rust: new Set(),
-  };
-  j.steps.forEach((s, i) => {
-    if (s.t === 'bolt' && s.tool !== 'screw' && s.tool !== 'filter')
-      s.at.forEach((_, k) => { if (Math.random() < 0.12) W.rust.add(i + ':' + k); });
-  });
-  $('garage').classList.add('hidden');
-  View.reset();
-  $('work').classList.remove('hidden');
-  say('Вибери інструмент і натисни на підсвічену деталь.');
-  setupStep();
+  job = j; pos = 0; mistakes = 0; carry = null;
+  queue = [...j.steps.map(s => ({ ...s, dir: 'out' })), ...[...j.steps].reverse().map(s => ({ ...s, dir: 'in' }))];
+  Object.values(PARTS).forEach(p => { p.g.visible = true; p.g.position.set(0, 0, 0); p.g.rotation.set(0, 0, 0); car.add(p.g); });
+  Object.values(GROUPS).forEach(G => G.list.forEach(b => { b.on = true; b.g.visible = true; b.spin.visible = true; b.spin.position.y = 0; b.turns = 0; }));
+  for (const k in stored) delete stored[k];
+  paint.color.set(['#c0392b', '#2e6fb7', '#d4a72c', '#3f8f52', '#e8e8e8'][Math.floor(Math.random() * 5)]);
+  hoodOpen = false; lifted = false; car.position.y = 0;
+  setup();
 }
-
-const step = () => W.queue[W.pos];
-
-function setupStep() {
-  W.bolt = null;
-  $('action').innerHTML = '';
+function setup() {
+  todo = [];
+  Object.values(GROUPS).forEach(G => G.list.forEach(b => b.glow.visible = false));
   const s = step();
-  if (!s) return finish();
-  // які болти ще треба обробити на цьому кроці
-  if (s.t === 'bolt') W.todo = s.at.map((_, k) => k);
-  if (s.t === 'crack') W.todo = job.steps[s.ref].at.map((_, k) => k);
-
-  const out = s.dir === 'out';
-  $('phase').textContent = out ? '🔩 РОЗБИРАННЯ' : '🔧 ЗБИРАННЯ';
-  const verb = {
-    bolt: out ? 'Відкрути' : (s.nm ? 'Закрути і затягни' : 'Наживи від руки'),
-    crack: out ? 'Зірви (трохи відпусти)' : 'Фінальна протяжка хрест-навхрест:',
-    part: out ? 'Зніми' : (s.replace ? 'Постав НОВУ деталь:' : 'Постав на місце'),
-    hold: '',
-  }[s.t];
-  $('task').textContent = s.t === 'hold' ? (out ? s.out : s.back) : `${verb} ${s.name}`;
-  if (s.stages && !out) $('task').textContent += ` (прохід ${s.stage + 1} з ${s.stages.length}: ${s.nm} Нм)`;
-  if (s.seq) $('task').textContent += out ? ' · від країв до центру' : ' · від центру до країв';
-  $('progress').style.width = (W.pos / W.queue.length * 100) + '%';
-  if (s.t === 'hold') holdButton(s);
-  renderTools();
-  renderScene();
+  if (!s) return;
+  if (s.b) { todo = [...GROUPS[s.b].list]; todo.forEach(b => { b.glow.material.color.set('#ffd23f'); b.glow.visible = true; b.turns = 0; b.g.visible = true; }); }
+  hud();
 }
+function next() { beep(880, 0.12); pos++; if (!step()) { hud(); say('Все зібрано! Закрий капот.'); } setup(); }
 
-function next() { beep(880, 0.12); W.pos++; setupStep(); }
-
-function renderTools() {
-  $('tools').innerHTML = TOOLS.map(t => `<button data-id="${t.id}" class="${t.id === W.tool ? 'sel' : ''}">${t.name}</button>`).join('');
-  $('tools').querySelectorAll('button').forEach(b => b.onclick = () => {
-    W.tool = b.dataset.id;
-    W.bolt = null;
-    if (step().t !== 'hold') $('action').innerHTML = '';
-    renderTools();
-    renderScene();
-  });
-}
-
-function renderScene() { View.render(); }
-
-function partClick() {
+const underHood = () => !job.steps.includes(L);
+function hud() {
+  if (!job) return;
   const s = step();
-  if (!s || s.t !== 'part') return;
-  if (W.tool !== 'hand') return say('Деталь знімають і ставлять руками. Вибери ✋ Руки.', 'bad');
-  const out = s.dir === 'out';
-  W.installed[s.i][0] = !out;
-  say(out ? (s.replace ? 'Стара деталь іде на викид.' : 'Знято. Поклав на верстак.') : 'Стала на місце!', 'good');
-  next();
-  if (out) View.fly(s.i); else View.drop(s.i);
-}
-
-function mistake(t) { W.mistakes++; beep(150, 0.2); say(t, 'bad'); }
-
-function pickBolt(k) {
-  const s = step();
-  const idx = s.t === 'crack' ? s.ref : s.i;
-  const bolt = job.steps[idx];
-  const key = idx + ':' + k;
-
-  if (W.tool === 'wd' && W.rust.has(key)) {
-    W.rust.delete(key); renderScene();
-    return say('Пшик! Іржа відпустила. Тепер бери ключ.', 'good');
-  }
-  const handOk = s.dir === 'in' && s.t === 'bolt' && !s.nm && W.tool === 'hand';
-  if (!handOk && W.tool !== bolt.tool) {
-    const a = TOOLS.find(t => t.id === W.tool), need = TOOLS.find(t => t.id === bolt.tool);
-    if (a.size && need.size) return mistake(a.size < need.size ? `Ключ ${a.size} не налазить, замалий.` : `Ключ ${a.size} прокручується, завеликий.`);
-    return mistake('Цим інструментом тут не взятися. Глянь у мануал.');
-  }
-  if (s.dir === 'out' && W.rust.has(key)) return say('Болт прикипів іржею. Набризкай WD-40.', 'bad');
-
-  // протяжка коліс зіркою: 1-3-5-2-4
-  if (s.t === 'crack' && s.dir === 'in') {
-    const n = bolt.at.length;
-    const want = [0, 2, 4, 1, 3][n - W.todo.length];
-    if (k !== want) return mistake('Не по порядку! Тягни зіркою: верхня, далі через одну.');
-  }
-  if (s.t === 'bolt' && s.seq) {
-    const order = s.dir === 'in' ? s.seq : [...s.seq].reverse();
-    if (k !== order[bolt.at.length - W.todo.length]) {
-      W.hint = order[bolt.at.length - W.todo.length]; renderScene();
-      return mistake('Не той болт, деталь поведе! Правильний блимає зеленим.');
+  let t = 'Закрий капот і здай машину';
+  if (s) {
+    const out = s.dir === 'out';
+    if (s.lift) t = out ? 'Натисни кнопку підйомника і підніми машину' : 'Опусти машину підйомником';
+    else if (s.b) t = `${out ? 'Відкрути' : 'Закрути і затягни'}: ${GROUPS[s.b].name} (${TOOLS[GROUPS[s.b].tool][0]}, ${GROUPS[s.b].nm} Нм), залишилось ${todo.length}`;
+    else {
+      const p = PARTS[s.p];
+      if (out) t = p.aside ? `Відведи вбік: ${p.name}` : p.replace ? `Зніми ${p.name} і викинь у смітник` : `Зніми і поклади на верстак: ${p.name}`;
+      else t = p.aside ? `Постав на місце: ${p.name}` : p.replace ? `Візьми НОВУ деталь з полиці і постав: ${p.name}` : `Забери з верстака і постав: ${p.name}`;
     }
   }
-  W.hint = null;
-  W.bolt = k;
-  renderScene();
-  dial(s, idx, k);
-  $('dial').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  $('hud').innerHTML = `💰 ${money} грн · ✅ ${done}<br><b>${job.title}</b><br>${!hoodOpen && s && underHood() ? 'Підніми капот' : t}<br><small>${Math.round(pos / queue.length * 100)}% · помилок ${mistakes}</small>`;
 }
 
-/* ---------- Коло для крутіння ---------- */
-function dial(s, idx, k) {
-  const out = s.dir === 'out';
-  const crack = s.t === 'crack';
-  const impact = S.up.impact ? 0.5 : 1;
-  const freeTurns = crack ? (out ? 0.5 : 0) : s.stage ? 0 : s.turns * impact;
-  const nm = out ? 0 : s.nm;
-  const TQ = 0.6; // обертів затяжки до потрібного моменту
-  const max = freeTurns + (nm ? TQ * 1.5 : 0);
-  let turns = 0, angle = 0, last = null, finished = false;
-
-  $('action').innerHTML = `${nm ? '<div id="gauge"><i class="zone"></i><i class="val"></i></div>' : ''}
-    <div id="dial"><svg id="handle" viewBox="-102 -102 204 204">
-      <polygon points="${ring(0, 0, 30, 6).join(' ')}" fill="url(#steel)" stroke="#222" stroke-width="3"/>
-      <path d="M27 -13 L76 -9 A15 15 0 1 1 76 9 L27 13 L38 0 Z" fill="url(#chrome)" stroke="#333" stroke-width="2"/>
-      <circle cx="80" cy="0" r="6" fill="#586475"/>
-      <text x="55" y="4" font-size="11" text-anchor="middle" fill="#222">${TOOLS.find(t => t.id === W.tool).size || ''}</text>
-    </svg><div id="dialText"></div></div>`;
-  say(out ? 'Крути по колу ПРОТИ годинникової ↺' : nm ? `Крути за годинниковою ↻ до ${nm} Нм і відпусти.` : 'Крути за годинниковою ↻');
-  const el = $('dial');
-  if (nm) {
-    const zone = el.previousElementSibling.querySelector('.zone');
-    zone.style.left = (0.9 / 1.5 * 100) + '%';
-    zone.style.width = (0.22 / 1.5 * 100) + '%';
+function renderBar() {
+  $('bar').innerHTML = [...owned].map((id, i) => `<button data-id="${id}" class="${id === tool ? 'sel' : ''}">${i + 1}. ${TOOLS[id][0]}</button>`).join('');
+}
+$('bar').onclick = e => { const b = e.target.closest('button'); if (b) setTool(b.dataset.id); };
+function setTool(id) {
+  if (carry) return say('Спочатку поклади деталь.');
+  tool = id; renderBar(); refreshHeld();
+}
+function refreshHeld() {
+  held.clear(); held.rotation.set(0, 0, 0); held.scale.setScalar(1);
+  if (carry) {
+    const g = PARTS[carry.id].g.clone();
+    const c = new THREE.Box3().setFromObject(PARTS[carry.id].g).getCenter(V(0, 0, 0));
+    car.worldToLocal(c);
+    g.position.copy(c).negate(); g.visible = true;
+    const wrap = new THREE.Group(); wrap.add(g); wrap.scale.setScalar(0.8); wrap.position.set(-0.05, -0.05, -0.2);
+    held.add(wrap);
+  } else if (tool !== 'hand') {
+    const g = toolModel(tool); g.rotation.set(0.3, 1.9, 0.2); held.add(g);
   }
+}
 
-  const torque = () => Math.max(0, turns - freeTurns) / TQ; // 1 = норма
-  const draw = () => {
-    $('handle').style.transform = `rotate(${angle}rad)`;
-    $('dialText').textContent = nm && turns >= freeTurns ? Math.round(torque() * nm) + ' Нм' : Math.round(Math.min(1, turns / (freeTurns || 1)) * 100) + '%';
-    if (nm) document.querySelector('#gauge .val').style.width = (torque() / 1.5 * 100) + '%';
-  };
+/* ================= ВЗАЄМОДІЯ ================= */
+const ray = new THREE.Raycaster();
+ray.far = 2.7;
+let aim = new THREE.Vector2(0, 0), target = null, acting = false, turning = null, ghost = null;
+const visible = o => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
 
-  const done = () => {
-    finished = true;
-    W.bolt = null;
-    if (!crack && !s.stage) W.tray = Math.max(0, W.tray + (out ? 1 : -1));
-    navigator.vibrate?.(30);
-    W.todo = W.todo.filter(x => x !== k);
-    if (!crack) W.installed[idx][k] = !out;
-    $('action').innerHTML = '';
-    say(out ? (crack ? 'Зірвав!' : 'Викрутив. Болт у лотку.') : 'Готово, тримає!', 'good');
-    beep(out ? 500 : 700, 0.1);
-    if (!W.todo.length) next(); else renderScene();
-  };
+function look() {
+  camera.updateMatrixWorld();
+  ray.setFromCamera(aim, camera);
+  const hit = ray.intersectObjects(scene.children, true).find(h => {
+    if (h.object.isSprite || !visible(h.object)) return false;
+    for (let o = h.object; o; o = o.parent) if (o === camera) return false;
+    const b = h.object.userData.bolt;
+    return !(b && !b.spin.visible && !todo.includes(b));
+  });
+  if (!hit) return null;
+  const u = hit.object.userData;
+  if (u.bolt) return { type: 'bolt', b: u.bolt };
+  if (u.tool) return { type: 'tool', id: u.tool };
+  if (u.bin) return { type: 'bin' };
+  if (u.table) return { type: 'table' };
+  if (u.newPart) return { type: 'new' };
+  if (u.lift) return { type: 'lift' };
+  if (u.ghost) return { type: 'ghost' };
+  if (u.part) return { type: 'part', id: u.part };
+  for (let o = hit.object; o; o = o.parent) if (o === hood) return { type: 'hood' };
+  return null;
+}
+function hintFor(t) {
+  if (!t) return '';
+  if (t.type === 'tool') return `Взяти: ${TOOLS[t.id][0]}`;
+  if (t.type === 'hood') return hoodOpen ? 'Закрити капот' : 'Підняти капот';
+  if (t.type === 'bolt') return todo.includes(t.b) ? 'Затисни і крути' : '';
+  if (t.type === 'part') return PARTS[t.id].name;
+  if (t.type === 'bin') return 'Смітник';
+  if (t.type === 'table') return step()?.dir === 'in' ? 'Забрати деталь' : 'Покласти деталь';
+  if (t.type === 'new') return 'Взяти нову деталь';
+  if (t.type === 'ghost') return 'Встановити сюди';
+  if (t.type === 'lift') return lifted ? 'Опустити машину' : 'Підняти машину';
+}
 
-  const turn = d => {
-    if (finished) return;
-    angle += d;
-    const t = (out ? -d : d) / (2 * Math.PI); // + = у правильний бік
-    if (out && t < 0 && turns <= 0) say('Ти закручуєш! Відкручувати треба проти годинникової ↺', 'bad');
-    const before = Math.floor(turns * 8);
-    turns = Math.max(0, Math.min(max, turns + t));
-    if (Math.floor(turns * 8) !== before) beep(250 + turns * 60, 0.02);
-    if (out && turns >= freeTurns) return done();
-    if (!out && !nm && turns >= freeTurns) return done();
-    if (nm && S.up.torque && torque() >= 1) { beep(1200, 0.08); say('КЛАЦ!', 'good'); return done(); }
-    if (nm && torque() >= 1.4) {
-      S.money = Math.max(0, S.money - 100); save();
-      turns = 0;
-      mistake('ХРУСЬ! Перетягнув і зірвав різьбу. Новий болт −100 грн. Крути спочатку.');
+function press() {
+  if (!job) return;
+  const t = look(), s = step();
+  if (!t) return;
+  if (t.type === 'tool') { if (carry) return say('Руки зайняті деталлю.'); owned.add(t.id); beep(600); return setTool(t.id); }
+  if (t.type === 'hood') {
+    hoodOpen = !hoodOpen; beep(300, 0.1); hud();
+    if (!hoodOpen && !s) finish();
+    return;
+  }
+  if (!s) return;
+  if (t.type === 'lift') {
+    if (!s.lift) return say('Зараз підйомник чіпати не треба.');
+    lifted = s.dir === 'out'; beep(200, 0.4); return next();
+  }
+  if (t.type === 'bolt') {
+    if (!todo.includes(t.b)) return;
+    if (carry) return say('Поклади деталь, потім крути.');
+    const G = GROUPS[s.b];
+    const hand = s.dir === 'in' && t.b.turns < G.turns;
+    if (tool !== G.tool && !(tool === 'hand' && hand)) { mistakes++; hud(); beep(150, 0.2); return say(`Не той інструмент. Потрібно: ${TOOLS[G.tool][0]}`); }
+    if (G.seq && s.dir === 'in' && tool !== 'hand') {
+      const want = G.list[G.seq.find(i => todo.includes(G.list[i]))];
+      if (t.b !== want) { mistakes++; want.glow.material.color.set('#4cff7a'); hud(); beep(150, 0.2); return say('Тягни гайки зіркою! Правильна світиться зеленим.'); }
     }
-    View.turn(d, nm || !crack ? (out ? Math.min(1, turns / (freeTurns || 1)) : freeTurns ? 1 - Math.min(1, turns / freeTurns) : 0) : 0);
-    draw();
-  };
-
-  const at = e => {
-    const r = el.getBoundingClientRect();
-    return Math.atan2(e.clientY - r.top - r.height / 2, e.clientX - r.left - r.width / 2);
-  };
-  el.onpointerdown = e => { el.setPointerCapture(e.pointerId); last = at(e); };
-  el.onpointermove = e => {
-    if (last === null) return;
-    const a = at(e);
-    let d = a - last;
-    if (d > Math.PI) d -= 2 * Math.PI;
-    if (d < -Math.PI) d += 2 * Math.PI;
-    last = a;
-    turn(d);
-  };
-  el.onpointerup = el.onpointercancel = () => {
-    last = null;
-    if (finished || !nm) return;
-    const q = torque();
-    if (q >= 0.9 && q <= 1.12) done();
-    else if (q > 1.12) say('Перетягнуто! Відпусти трохи назад ↺', 'bad');
-    else if (q > 0) say('Ще слабо, дотягни.', 'bad');
-  };
-  el.onwheel = e => { e.preventDefault(); turn(e.deltaY > 0 ? 0.3 : -0.3); };
-  draw();
+    if (s.dir === 'in' && !t.b.spin.visible) { t.b.spin.visible = true; t.b.spin.position.y = 0.04; if (G.replace) say('Беремо новий болт / свічку.'); }
+    turning = t.b;
+    return;
+  }
+  const p = s.p && PARTS[s.p];
+  if (!p) return;
+  if (t.type === 'part' && s.dir === 'out' && t.id === s.p && !carry) {
+    if (tool !== 'hand') return say('Деталі знімають руками. Натисни 1.');
+    if (p.aside) { p.g.position.set(...p.aside); return next(); }
+    carry = { id: p.id }; p.g.visible = false; refreshHeld(); beep(500);
+    return say(p.replace ? 'Неси стару деталь у смітник.' : 'Неси на зелений килимок на верстаку.');
+  }
+  if (t.type === 'bin' && carry && s.dir === 'out') {
+    if (!p.replace) return say('Ця деталь ще ціла! Поклади на верстак.');
+    carry = null; refreshHeld(); return next();
+  }
+  if (t.type === 'table' && s.dir === 'out' && carry) {
+    if (p.replace) return say('Це стара деталь, її в смітник.');
+    stored[p.id] = true; car.remove(p.g); scene.add(p.g);
+    const bb = new THREE.Box3().setFromObject(p.g), c = bb.getCenter(V(0, 0, 0)), n = Object.keys(stored).length - 1;
+    p.g.position.add(V(-3.15 + (n % 2) * 0.3, 0.93 + (bb.max.y - bb.min.y) / 2, 1.65 + (n >> 1) * 0.3).sub(c)); p.g.visible = true;
+    carry = null; refreshHeld(); return next();
+  }
+  if (s.dir === 'in') {
+    if (p.aside && t.type === 'part' && t.id === p.id) { p.g.position.set(0, 0, 0); return next(); }
+    if (!carry && !p.aside) {
+      if (tool !== 'hand') return say('Звільни руки: натисни 1.');
+      const fromTable = (t.type === 'table' || t.type === 'part' && t.id === p.id) && stored[p.id];
+      const fromShelf = t.type === 'new' && p.replace;
+      if (!fromTable && !fromShelf) return;
+      if (fromTable) { delete stored[p.id]; scene.remove(p.g); car.add(p.g); p.g.position.set(0, 0, 0); }
+      p.g.visible = false; carry = { id: p.id }; refreshHeld(); return say('Тепер постав на місце (зелений контур).');
+    }
+    if (carry && t.type === 'ghost') {
+      carry = null; p.g.position.set(0, 0, 0); p.g.visible = true; refreshHeld(); return next();
+    }
+  }
+}
+function release() {
+  acting = false;
+  const b = turning; turning = null;
+  $('meter').style.display = 'none';
+  const s = step();
+  if (!b || !s?.b || s.dir !== 'in') return;
+  const G = GROUPS[s.b], q = (b.turns - G.turns) / 0.8;
+  if (q >= 0.9 && q <= 1.125) boltDone(b);
+  else if (q > 0) say(q < 0.9 ? 'Ще слабо, дотягни.' : 'Перетягнув! Почни затяжку спочатку.');
+  if (q > 1.125) b.turns = G.turns;
+}
+function boltDone(b) {
+  const s = step();
+  b.glow.visible = false; turning = null;
+  b.on = s.dir === 'in';
+  if (!b.on) b.spin.visible = false;
+  todo = todo.filter(x => x !== b);
+  refreshHeld(); $('meter').style.display = 'none';
+  beep(b.on ? 700 : 450, 0.1); navigator.vibrate?.(30);
+  if (!todo.length) next(); else hud();
+}
+function twist(dt) {
+  if (!turning || !acting) return;
+  const s = step(), G = GROUPS[s.b], out = s.dir === 'out', b = turning;
+  const before = Math.floor(b.turns * 6);
+  b.turns += dt * 1.1;
+  b.spin.rotation.y += (out ? 1 : -1) * dt * 7;
+  b.spin.position.y = 0.04 * (out ? Math.min(1, b.turns / G.turns) : 1 - Math.min(1, b.turns / G.turns));
+  if (Math.floor(b.turns * 6) !== before) beep(220 + b.turns * 50, 0.02);
+  if (tool !== 'hand') {
+    // ключ стоїть на болті й крутиться разом з ним
+    held.clear();
+    let w = b.spin.getObjectByName('wrench');
+    if (!w) { w = toolModel(tool); w.name = 'wrench'; w.position.y = tool === 'screw' ? 0.11 : 0.02; if (tool === 'screw') w.rotation.z = Math.PI / 2; b.spin.add(w); }
+  }
+  if (out && b.turns >= G.turns) return boltDone(b);
+  if (!out && b.turns >= G.turns) {
+    if (tool === 'hand') { turning = null; return say('Наживив. Тепер затягни ключем.'); }
+    const q = (b.turns - G.turns) / 0.8;
+    $('meter').style.display = 'block';
+    $('val').style.width = Math.min(100, q / 1.5 * 100) + '%';
+    $('hint').textContent = `${Math.round(q * G.nm)} / ${G.nm} Нм — відпусти в зеленій зоні`;
+    if (q >= 1.4) {
+      mistakes++; money = Math.max(0, money - 100); turning = null; acting = false; b.turns = 0; b.spin.position.y = 0.04;
+      $('meter').style.display = 'none'; refreshHeld(); hud(); beep(120, 0.3); say('ХРУСЬ! Зірвав різьбу. Новий болт −100 грн.');
+    }
+  }
+}
+function cleanWrench() {
+  Object.values(GROUPS).forEach(G => G.list.forEach(b => { if (b !== turning) { const w = b.spin.getObjectByName('wrench'); if (w) { b.spin.remove(w); refreshHeld(); } } }));
 }
 
-function holdButton(s) {
-  const ms = s.ms * (S.up.jack ? 0.5 : 1);
-  $('action').innerHTML = `<button class="main" id="hold">Утримуй: ${s.dir === 'out' ? s.out : s.back}</button>`;
-  const b = $('hold');
-  let timer = null, t = 0;
-  const stop = () => { clearInterval(timer); timer = null; };
-  b.onpointerdown = () => {
-    stop();
-    timer = setInterval(() => {
-      if (!b.isConnected) return stop();
-      t += 50;
-      b.style.background = `linear-gradient(90deg,#4cc36b ${t / ms * 100}%,#e8871e 0)`;
-      if (t >= ms) { stop(); say('Зроблено!', 'good'); next(); }
-    }, 50);
-  };
-  b.onpointerup = b.onpointerleave = b.onpointercancel = stop;
-  b.oncontextmenu = e => e.preventDefault();
+function updateGhost() {
+  const s = step();
+  const want = s && s.p && s.dir === 'in' && carry ? s.p : null;
+  if (ghost && ghost.userData.id !== want) { car.remove(ghost); ghost = null; }
+  if (!want || ghost) return;
+  ghost = PARTS[want].g.clone(); ghost.visible = true; ghost.position.set(0, 0, 0); ghost.userData.id = want;
+  const m = new THREE.MeshBasicMaterial({ color: '#4cff7a', transparent: true, opacity: 0.4, depthWrite: false });
+  ghost.traverse(o => { o.userData = { ghost: true, id: want }; if (o.isMesh) o.material = m; if (o.isSprite) o.visible = false; });
+  car.add(ghost);
 }
 
-/* ---------- Кінець, мануал, магазин ---------- */
+/* ---------- Замовлення ---------- */
+function modal(html) { $('card').innerHTML = html; $('modal').classList.remove('hidden'); document.exitPointerLock?.(); }
+const closeModal = () => $('modal').classList.add('hidden');
+function newClient() {
+  const open = JOBS.slice(0, Math.min(JOBS.length, 2 + done));
+  const j = open[done < 4 ? done % open.length : Math.floor(Math.random() * open.length)];
+  const opts = [j, ...JOBS.filter(x => x !== j).sort(() => Math.random() - 0.5).slice(0, 2)].sort(() => Math.random() - 0.5);
+  let missed = false;
+  modal(`<h2>🚗 Новий клієнт</h2><p>«${j.say}»</p><p><b>Твій діагноз?</b></p>${opts.map((o, i) => `<button data-i="${i}">${o.title}</button>`).join('')}<p id="diag"></p>
+    <p><small>WASD — ходити, мишка — дивитись (клікни по грі), ліва кнопка або E — дія (для болтів тримати), 1–8 — інструменти. Інструменти лежать на верстаку зліва.</small></p>`);
+  $('card').querySelectorAll('button').forEach(b => b.onclick = () => {
+    if (opts[b.dataset.i] !== j) { missed = true; b.disabled = true; b.style.opacity = 0.4; return $('diag').textContent = 'Не схоже. Подумай ще.'; }
+    j.bonus = missed ? 0 : 200;
+    closeModal(); startJob(j);
+  });
+}
 function finish() {
-  const stars = W.mistakes === 0 ? 5 : W.mistakes <= 2 ? 4 : W.mistakes <= 5 ? 3 : 2;
-  const bonus = client.missed ? 0 : 150;
-  const pay = Math.round(job.pay * stars / 5) + bonus;
-  const before = level();
-  S.money += pay; S.rep += stars; S.done++;
-  save();
-  modal(`<h2>Машина готова! ${'⭐'.repeat(stars)}</h2>
-    <p>${client.name}: «${stars >= 4 ? 'Оце майстер! Дякую!' : 'Ну, їде… і на тому дякую.'}»</p>
-    <p>Оплата: <b>${pay} грн</b> (помилок: ${W.mistakes}, бонус за діагноз: ${bonus})</p>
-    ${level() > before ? '<p>🎉 Новий рівень! Приїжджатимуть складніші машини.</p>' : ''}
-    <button class="main" id="ok">Наступний клієнт</button>`);
-  $('ok').onclick = () => { closeModal(); newClient(); };
+  const stars = mistakes === 0 ? 5 : mistakes <= 2 ? 4 : mistakes <= 5 ? 3 : 2;
+  const pay = Math.round(job.pay * stars / 5) + job.bonus;
+  money += pay; done++;
+  try { localStorage.setItem('sto3d', JSON.stringify({ money, done })); } catch (e) {}
+  modal(`<h2>Машина готова! ${'⭐'.repeat(stars)}</h2><p>Заробив <b>${pay} грн</b>. Помилок: ${mistakes}.</p><button id="ok">Наступний клієнт</button>`);
+  $('ok').onclick = newClient;
 }
 
-$('manualBtn').onclick = () => {
-  const rows = job.steps.filter(s => s.t === 'bolt').map(s => {
-    const crack = job.steps.find(c => c.t === 'crack' && job.steps[c.ref] === s);
-    const nm = crack ? crack.nm : s.nm;
-    return `<tr><td>${s.name}</td><td>${TOOLS.find(t => t.id === s.tool).name}</td><td>${s.stages ? s.stages.join(' → ') : nm} Нм${s.seq ? '<br>від центру до країв' : ''}</td></tr>`;
-  }).join('');
-  modal(`<h2>📖 ${job.title}</h2><table><tr><th>Кріплення</th><th>Інструмент</th><th>Момент</th></tr>${rows}</table>
-    <p>Відкручують ↺, закручують ↻. Деталі беруть руками.</p><button class="main" id="ok">Закрити</button>`);
-  $('ok').onclick = closeModal;
-};
+/* ================= КЕРУВАННЯ ================= */
+const player = V(0, 1.65, 3.4);
+let yaw = 0, pitch = -0.35, joy = { x: 0, y: 0 };
+const keys = {};
+addEventListener('keydown', e => {
+  keys[e.code] = true;
+  if (e.code === 'KeyE' && !e.repeat) { if (!document.pointerLockElement) aim.set(0, 0); acting = true; press(); }
+  if (e.code.startsWith('Digit')) { const id = [...owned][+e.code.slice(5) - 1]; if (id) setTool(id); }
+});
+addEventListener('keyup', e => { keys[e.code] = false; if (e.code === 'KeyE') release(); });
+addEventListener('blur', () => { for (const k in keys) keys[k] = false; release(); });
 
-function shop() {
-  modal('<h2>🛒 Магазин</h2>' + UPGRADES.map(u =>
-    `<p><b>${u.name}</b> — ${u.price} грн<br>${u.desc}</p><button class="opt" data-id="${u.id}" ${S.up[u.id] || S.money < u.price ? 'disabled style="opacity:.5"' : ''}>${S.up[u.id] ? '✅ Куплено' : 'Купити'}</button>`
-  ).join('') + '<button class="main" id="ok">Закрити</button>');
-  $('modalBody').querySelectorAll('.opt').forEach(b => b.onclick = () => {
-    const u = UPGRADES.find(x => x.id === b.dataset.id);
-    S.money -= u.price; S.up[u.id] = true; save(); shop();
-  });
-  $('ok').onclick = closeModal;
+const cv = renderer.domElement;
+let drag = null;
+const turnView = (dx, dy, k) => { yaw -= dx * k; pitch = Math.max(-1.45, Math.min(1.2, pitch - dy * k)); };
+cv.addEventListener('pointerdown', e => {
+  if (e.pointerType === 'touch') { drag = { id: e.pointerId, x: e.clientX, y: e.clientY }; cv.setPointerCapture(e.pointerId); return; }
+  if (e.button !== 0) return;
+  if (document.pointerLockElement) { acting = true; press(); return; }
+  // без захоплення мишки: клік по предмету = дія, тягнути = озирнутись
+  cv.requestPointerLock?.()?.catch?.(() => {});
+  aim.set(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2);
+  drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
+  cv.setPointerCapture(e.pointerId);
+  acting = true; press();
+});
+cv.addEventListener('pointermove', e => {
+  if (document.pointerLockElement) { aim.set(0, 0); return turnView(e.movementX, e.movementY, 0.0024); }
+  if (drag?.id !== e.pointerId || turning) return;
+  turnView(e.clientX - drag.x, e.clientY - drag.y, 0.005);
+  drag.x = e.clientX; drag.y = e.clientY;
+});
+const up = e => { if (drag?.id === e.pointerId) drag = null; if (e.pointerType !== 'touch') release(); };
+addEventListener('pointerup', up);
+addEventListener('pointercancel', up);
+
+// сенсорний екран
+if (matchMedia('(pointer: coarse)').matches) document.body.classList.add('touch');
+const stick = $('stick'), knob = stick.firstElementChild;
+function moveStick(e) {
+  const r = stick.getBoundingClientRect();
+  let x = (e.clientX - r.left - 55) / 45, y = (e.clientY - r.top - 55) / 45;
+  const l = Math.max(1, Math.hypot(x, y)); x /= l; y /= l;
+  joy = { x, y }; knob.style.transform = `translate(${x * 35}px,${y * 35}px)`;
 }
-$('shopBtn').onclick = shop;
-$('camBtn').onclick = View.reset;
+stick.onpointerdown = e => { stick.setPointerCapture(e.pointerId); moveStick(e); };
+stick.onpointermove = e => { if (stick.hasPointerCapture(e.pointerId)) moveStick(e); };
+stick.onpointerup = stick.onpointercancel = () => { joy = { x: 0, y: 0 }; knob.style.transform = ''; };
+$('use').onpointerdown = e => { $('use').setPointerCapture(e.pointerId); aim.set(0, 0); acting = true; press(); };
+$('use').onpointerup = $('use').onpointercancel = release;
+addEventListener('contextmenu', e => e.preventDefault());
 
-save();
+// стіни та предмети, крізь які не пройти: [x1, x2, z1, z2]
+const SOLID = [[-1.05, 1.05, -2.15, 2.15], [-3.45, -2.55, -0.75, 2.35], [-3.25, -2.55, 2.55, 3.25], [2.75, 3.45, 0.35, 2.05], [-1.5, -1.26, -0.35, -0.05], [1.26, 1.5, -0.35, -0.05], [-4, -2.6, -6, -5.3]];
+const blocked = (x, z) => Math.abs(x) > 5.6 || Math.abs(z) > 5.6 || SOLID.some(([a, b, c, d]) => x > a - 0.2 && x < b + 0.2 && z > c - 0.2 && z < d + 0.2);
+function walk(dt) {
+  let f = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0) - joy.y;
+  let r = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0) + joy.x;
+  const l = Math.max(1, Math.hypot(f, r)); f *= 2.4 * dt / l; r *= 2.4 * dt / l;
+  const x = player.x - Math.sin(yaw) * f + Math.cos(yaw) * r;
+  const z = player.z - Math.cos(yaw) * f - Math.sin(yaw) * r;
+  if (!blocked(x, player.z)) player.x = x;
+  if (!blocked(player.x, z)) player.z = z;
+}
+
+function update(dt) {
+  if ($('modal').classList.contains('hidden')) walk(dt);
+  camera.position.copy(player);
+  camera.rotation.set(pitch, yaw, 0);
+  hood.rotation.x += ((hoodOpen ? -1.2 : HOOD_CLOSED) - hood.rotation.x) * Math.min(1, dt * 6);
+  car.position.y += ((lifted ? 0.4 : 0) - car.position.y) * Math.min(1, dt * 3);
+  liftArms.position.y = car.position.y;
+  updateGhost();
+  target = look();
+  $('hint').textContent = hintFor(target);
+  twist(dt);
+  cleanWrench();
+  if (msgTime > 0 && (msgTime -= dt) <= 0) $('msg').textContent = '';
+}
+let last = performance.now();
+function frame(now) {
+  requestAnimationFrame(frame);
+  update(Math.min(0.05, (now - last) / 1000));
+  last = now;
+  renderer.render(scene, camera);
+}
+renderBar();
 newClient();
+requestAnimationFrame(frame);

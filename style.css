@@ -21,3 +21,8 @@ canvas { display:block; }
 #stick i { position:absolute; left:35px; top:35px; width:40px; height:40px; border-radius:50%; background:#fff8; }
 #use { position:fixed; right:20px; bottom:80px; width:84px; height:84px; border-radius:50%; border:0; background:#e8871ecc; color:#fff; font-weight:700; display:none; }
 body.touch #stick, body.touch #use { display:block; }
+
+.side { right:20px; width:84px; border:0; color:#fff; }
+#crouch { bottom:175px; }
+#torch { bottom:235px; }
+#diagBtn { bottom:295px; }

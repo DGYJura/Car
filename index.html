@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+  <title>СТО «Гайковий ключ»</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <span>💰 <b id="money">0</b> грн</span>
+    <span>⭐ <b id="rep">0</b></span>
+    <span>🔧 Рівень <b id="level">1</b></span>
+    <button id="shopBtn">Магазин</button>
+  </header>
+
+  <main id="garage" class="screen">
+    <div id="road"></div>
+    <div id="order" class="card"></div>
+  </main>
+
+  <main id="work" class="screen hidden">
+    <div id="info" class="card">
+      <div id="phase"></div>
+      <div id="task"></div>
+      <div class="bar"><i id="progress"></i></div>
+    </div>
+    <svg id="scene" viewBox="0 0 360 300"></svg>
+    <div id="msg"></div>
+    <div id="action"></div>
+    <div id="tools"></div>
+    <button id="manualBtn">📖 Мануал</button>
+  </main>
+
+  <div id="modal" class="hidden"><div class="card" id="modalBody"></div></div>
+
+  <script src="data.js"></script>
+  <script src="game.js"></script>
+</body>
+</html>

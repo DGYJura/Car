@@ -1,11 +1,11 @@
 /* ================= РЕМОНТИ ================= */
 const B = id => ({ b: id }), P = id => ({ p: id }), L = { lift: true };
 const JOBS = [
-  { title: 'Заміна повітряного фільтра', pay: 500, say: 'Машина стала тупа і погано розганяється.', steps: [B('airScrews'), P('airCover'), P('airFilter')] },
-  { title: 'Заміна гальмівних колодок', pay: 1800, say: 'Коли гальмую, спереду справа скрипить і скрегоче.', steps: [L, B('lugs'), P('wheel'), B('calB'), P('caliper'), P('pads')] },
-  { title: 'Заміна акумулятора', pay: 800, say: 'Зранку тільки клацає і не заводиться.', steps: [B('minusB'), P('minus'), B('plusB'), P('plus'), B('clampB'), P('clamp'), P('battery')] },
-  { title: 'Заміна свічок запалювання', pay: 1500, say: 'Двигун троїть і горить Check Engine.', steps: [B('engNuts'), P('engCover'), B('coilB'), P('coils'), B('plugs')] },
-  { title: 'Заміна генератора', pay: 2400, say: 'Горить лампочка акумулятора, на ходу все гасне.', steps: [B('minusB'), P('minus'), B('tension'), P('belt'), B('altB'), P('alternator')] },
+  { title: 'Заміна повітряного фільтра', pay: 500, lamp: '', code: 'Помилок немає. Перевір фільтр очима.', say: 'Машина стала тупа і погано розганяється.', steps: [B('airScrews'), P('airCover'), P('airFilter')] },
+  { title: 'Заміна гальмівних колодок', pay: 1800, lamp: '⚠ ГАЛЬМА', code: 'C1288: зношені колодки', say: 'Коли гальмую, спереду зліва скрипить і скрегоче.', steps: [L, B('lugs'), P('wheel'), B('calB'), P('caliper'), P('pads')] },
+  { title: 'Заміна акумулятора', pay: 800, lamp: '🔋 9.8 В', code: 'B1318: акумулятор не тримає заряд', say: 'Зранку тільки клацає і не заводиться.', steps: [B('minusB'), P('minus'), B('plusB'), P('plus'), B('clampB'), P('clamp'), P('battery')] },
+  { title: 'Заміна свічок запалювання', pay: 1500, lamp: 'CHECK ENGINE', code: 'P0300: пропуски запалювання', say: 'Двигун троїть і горить Check Engine.', steps: [B('engNuts'), P('engCover'), B('coilB'), P('coils'), B('plugs')] },
+  { title: 'Заміна генератора', pay: 2400, lamp: '🔋 ЗАРЯДКА', code: 'P0562: низька напруга, генератор', say: 'Горить лампочка акумулятора, на ходу все гасне.', steps: [B('minusB'), P('minus'), B('tension'), P('belt'), B('altB'), P('alternator')] },
 ];
 
 let money = 0, done = 0;
@@ -15,6 +15,7 @@ let lifted = false;
 let carry = null;                 // деталь у руках: { id, fresh }
 const stored = {};                // деталі на верстаку
 const owned = new Set(['hand']);
+let diagnosed = false, ignition = false, sitting = null, crouch = false, drawn = '';
 
 const step = () => queue[pos];
 function say(t) { $('msg').textContent = t; msgTime = 4; }
@@ -34,11 +35,14 @@ function startJob(j) {
   for (const k in stored) delete stored[k];
   paint.color.set(['#c0392b', '#2e6fb7', '#d4a72c', '#3f8f52', '#e8e8e8'][Math.floor(Math.random() * 5)]);
   hoodOpen = false; lifted = false; car.position.y = 0;
+  diagnosed = false; ignition = false; sitting = null; drawn = '';
+  doors.forEach(d => d.open = false);
   setup();
 }
 function setup() {
   todo = [];
   Object.values(GROUPS).forEach(G => G.list.forEach(b => b.glow.visible = false));
+  if (!diagnosed) return hud();
   const s = step();
   if (!s) return;
   if (s.b) { todo = [...GROUPS[s.b].list]; todo.forEach(b => { b.glow.material.color.set('#ffd23f'); b.glow.visible = true; b.turns = 0; b.g.visible = true; }); }
@@ -49,6 +53,7 @@ function next() { beep(880, 0.12); pos++; if (!step()) { hud(); say('Все зі
 const underHood = () => !job.steps.includes(L);
 function hud() {
   if (!job) return;
+  if (!diagnosed) return void ($('hud').innerHTML = `💰 ${money} грн · ✅ ${done}<br><b>Огляд машини</b><br>«${job.say}»<br><small>Оглянь капот і салон, потім натисни Q або «Діагноз»</small>`);
   const s = step();
   let t = 'Закрий капот і здай машину';
   if (s) {
@@ -82,7 +87,7 @@ function refreshHeld() {
     const wrap = new THREE.Group(); wrap.add(g); wrap.scale.setScalar(0.8); wrap.position.set(-0.05, -0.05, -0.2);
     held.add(wrap);
   } else if (tool !== 'hand') {
-    const g = toolModel(tool); g.rotation.set(0.3, 1.9, 0.2); held.add(g);
+    const g = toolModel(tool); g.rotation.set(0.3, 1.9, 0.2); if (tool === 'screw') g.rotation.set(0.3, -1.25, 0); held.add(g);
   }
 }
 
@@ -111,11 +116,19 @@ function look() {
   if (u.lift) return { type: 'lift' };
   if (u.ghost) return { type: 'ghost' };
   if (u.part) return { type: 'part', id: u.part };
+  if (u.lightSwitch) return { type: 'switch' };
+  if (u.door) return { type: 'door', d: u.door };
+  if (u.seat) return { type: 'seat' };
+  if (u.dash) return { type: 'dash' };
   for (let o = hit.object; o; o = o.parent) if (o === hood) return { type: 'hood' };
   return null;
 }
 function hintFor(t) {
   if (!t) return '';
+  if (t.type === 'switch') return lightsOn ? 'Вимкнути світло' : 'Увімкнути світло';
+  if (t.type === 'door') return t.d.open ? 'Закрити двері' : 'Відкрити двері';
+  if (t.type === 'seat') return sitting ? '' : 'Сісти за кермо';
+  if (t.type === 'dash') return tool === 'scan' ? 'Зчитати помилки' : ignition ? 'Вимкнути запалювання' : 'Увімкнути запалювання';
   if (t.type === 'tool') return `Взяти: ${TOOLS[t.id][0]}`;
   if (t.type === 'hood') return hoodOpen ? 'Закрити капот' : 'Підняти капот';
   if (t.type === 'bolt') return todo.includes(t.b) ? 'Затисни і крути' : '';
@@ -132,11 +145,24 @@ function press() {
   const t = look(), s = step();
   if (!t) return;
   if (t.type === 'tool') { if (carry) return say('Руки зайняті деталлю.'); owned.add(t.id); beep(600); return setTool(t.id); }
+  if (t.type === 'switch') return toggleLights();
+  if (t.type === 'door') { t.d.open = !t.d.open; return beep(260, 0.1); }
+  if (t.type === 'seat') {
+    if (sitting) return;
+    if (lifted) return say('Спочатку опусти машину.');
+    sitting = player.clone(); player.set(0.35, 1.36, -0.3); yaw = Math.PI; pitch = -0.45;
+    return say('Натисни на панель, щоб увімкнути запалювання. C — вийти.');
+  }
+  if (t.type === 'dash') {
+    if (tool !== 'scan') { ignition = !ignition; return beep(ignition ? 900 : 300, 0.15); }
+    return say(!ignition ? 'Спочатку увімкни запалювання (руками).' : !powered() ? 'Немає живлення.' : diagnosed && !step() ? 'Помилок немає ✔' : job.code);
+  }
   if (t.type === 'hood') {
     hoodOpen = !hoodOpen; beep(300, 0.1); hud();
     if (!hoodOpen && !s) finish();
     return;
   }
+  if (!diagnosed) return say('Спочатку постав діагноз (Q).');
   if (!s) return;
   if (t.type === 'lift') {
     if (!s.lift) return say('Зараз підйомник чіпати не треба.');
@@ -259,15 +285,34 @@ const closeModal = () => $('modal').classList.add('hidden');
 function newClient() {
   const open = JOBS.slice(0, Math.min(JOBS.length, 2 + done));
   const j = open[done < 4 ? done % open.length : Math.floor(Math.random() * open.length)];
-  const opts = [j, ...JOBS.filter(x => x !== j).sort(() => Math.random() - 0.5).slice(0, 2)].sort(() => Math.random() - 0.5);
-  let missed = false;
-  modal(`<h2>🚗 Новий клієнт</h2><p>«${j.say}»</p><p><b>Твій діагноз?</b></p>${opts.map((o, i) => `<button data-i="${i}">${o.title}</button>`).join('')}<p id="diag"></p>
-    <p><small>WASD — ходити, мишка — дивитись (клікни по грі), ліва кнопка або E — дія (для болтів тримати), 1–8 — інструменти. Інструменти лежать на верстаку зліва.</small></p>`);
-  $('card').querySelectorAll('button').forEach(b => b.onclick = () => {
-    if (opts[b.dataset.i] !== j) { missed = true; b.disabled = true; b.style.opacity = 0.4; return $('diag').textContent = 'Не схоже. Подумай ще.'; }
-    j.bonus = missed ? 0 : 200;
-    closeModal(); startJob(j);
+  j.bonus = 200; startJob(j);
+  modal(`<h2>🚗 Новий клієнт</h2><p>«${j.say}»</p><p><small>WASD — ходити, E або клік — дія, C — присісти чи вийти з салону, F — ліхтарик, Q — діагноз, колесо миші — зум, 1–9 — інструменти.</small></p><button id="ok">Оглянути машину</button>`);
+  $('ok').onclick = closeModal;
+}
+function diagnose() {
+  if (diagnosed || !$('modal').classList.contains('hidden')) return;
+  const opts = [job, ...JOBS.filter(x => x !== job).sort(() => Math.random() - 0.5).slice(0, 2)].sort(() => Math.random() - 0.5);
+  modal(`<h2>Твій діагноз?</h2>${opts.map((o, i) => `<button data-i="${i}">${o.title}</button>`).join('')}<button id="back">Ще оглянути</button><p id="diag"></p>`);
+  $('back').onclick = closeModal;
+  $('card').querySelectorAll('[data-i]').forEach(b => b.onclick = () => {
+    if (opts[b.dataset.i] !== job) { job.bonus = 0; b.disabled = true; b.style.opacity = 0.4; return $('diag').textContent = 'Не схоже. Подумай ще.'; }
+    diagnosed = true; closeModal(); setup();
   });
+}
+/* ---------- Панель приладів ---------- */
+const powered = () => ['plus', 'minus', 'battery'].every(id => PARTS[id].g.visible && !PARTS[id].g.position.lengthSq()) && GROUPS.plusB.list[0].on && GROUPS.minusB.list[0].on;
+function drawCluster() {
+  const power = ignition && powered(), fault = diagnosed && !step() ? '' : job.lamp;
+  if (power + fault === drawn) return;
+  drawn = power + fault;
+  const g = dashCanvas.getContext('2d');
+  g.fillStyle = '#07090c'; g.fillRect(0, 0, 512, 200);
+  if (power) {
+    g.textAlign = 'center'; g.font = 'bold 52px system-ui';
+    g.fillStyle = fault ? '#ffb020' : '#4cff7a'; g.fillText(fault || '✔ ВСЕ ДОБРЕ', 256, 85);
+    g.fillStyle = '#9fd4ff'; g.font = '34px system-ui'; g.fillText('0 об/хв    124 530 км', 256, 165);
+  }
+  dashTex.needsUpdate = true;
 }
 function finish() {
   const stars = mistakes === 0 ? 5 : mistakes <= 2 ? 4 : mistakes <= 5 ? 3 : 2;
@@ -285,6 +330,9 @@ const keys = {};
 addEventListener('keydown', e => {
   keys[e.code] = true;
   if (e.code === 'KeyE' && !e.repeat) { if (!document.pointerLockElement) aim.set(0, 0); acting = true; press(); }
+  if (e.code === 'KeyC' && !e.repeat) crouchKey();
+  if (e.code === 'KeyF' && !e.repeat) flash();
+  if (e.code === 'KeyQ' && !e.repeat) diagnose();
   if (e.code.startsWith('Digit')) { const id = [...owned][+e.code.slice(5) - 1]; if (id) setTool(id); }
 });
 addEventListener('keyup', e => { keys[e.code] = false; if (e.code === 'KeyE') release(); });
@@ -292,7 +340,16 @@ addEventListener('blur', () => { for (const k in keys) keys[k] = false; release(
 
 const cv = renderer.domElement;
 let drag = null;
-const turnView = (dx, dy, k) => { yaw -= dx * k; pitch = Math.max(-1.45, Math.min(1.2, pitch - dy * k)); };
+function crouchKey() {
+  if (sitting) { player.copy(sitting); sitting = null; } else crouch = !crouch;
+}
+[['crouch', crouchKey], ['torch', flash], ['diagBtn', diagnose]].forEach(([id, fn]) => $(id).onclick = () => { fn(); $(id).blur(); });
+addEventListener('wheel', e => {
+  camera.fov = Math.max(25, Math.min(85, camera.fov + Math.sign(e.deltaY) * 5));
+  camera.updateProjectionMatrix();
+  held.visible = camera.fov > 55;       // щоб інструмент не закривав огляд
+}, { passive: true });
+const turnView = (dx, dy, k) => { k *= camera.fov / 70; yaw -= dx * k; pitch = Math.max(-1.45, Math.min(1.2, pitch - dy * k)); };
 cv.addEventListener('pointerdown', e => {
   if (e.pointerType === 'touch') { drag = { id: e.pointerId, x: e.clientX, y: e.clientY }; cv.setPointerCapture(e.pointerId); return; }
   if (e.button !== 0) return;
@@ -331,9 +388,11 @@ $('use').onpointerup = $('use').onpointercancel = release;
 addEventListener('contextmenu', e => e.preventDefault());
 
 // стіни та предмети, крізь які не пройти: [x1, x2, z1, z2]
-const SOLID = [[-1.05, 1.05, -2.15, 2.15], [-3.45, -2.55, -0.75, 2.35], [-3.25, -2.55, 2.55, 3.25], [2.75, 3.45, 0.35, 2.05], [-1.5, -1.26, -0.35, -0.05], [1.26, 1.5, -0.35, -0.05], [-4, -2.6, -6, -5.3]];
+const SOLID = [[-1.05, 1.05, -2.15, 2.15], [-3.45, -2.55, -0.75, 2.35], [-3.25, -2.55, 2.55, 3.25], [2.75, 3.45, 0.35, 2.05], [-1.5, -1.26, -0.9, -0.6], [1.26, 1.5, -0.9, -0.6], [-4, -2.6, -6, -5.3]];
 const blocked = (x, z) => Math.abs(x) > 5.6 || Math.abs(z) > 5.6 || SOLID.some(([a, b, c, d]) => x > a - 0.2 && x < b + 0.2 && z > c - 0.2 && z < d + 0.2);
 function walk(dt) {
+  if (sitting) return;
+  if (crouch) dt *= 0.5;
   let f = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0) - joy.y;
   let r = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0) + joy.x;
   const l = Math.max(1, Math.hypot(f, r)); f *= 2.4 * dt / l; r *= 2.4 * dt / l;
@@ -345,6 +404,9 @@ function walk(dt) {
 
 function update(dt) {
   if ($('modal').classList.contains('hidden')) walk(dt);
+  if (!sitting) player.y += ((crouch ? 1.05 : 1.65) - player.y) * Math.min(1, dt * 8);
+  doors.forEach(d => d.g.rotation.y += ((d.open ? d.angle : 0) - d.g.rotation.y) * Math.min(1, dt * 6));
+  drawCluster();
   camera.position.copy(player);
   camera.rotation.set(pitch, yaw, 0);
   hood.rotation.x += ((hoodOpen ? -1.2 : HOOD_CLOSED) - hood.rotation.x) * Math.min(1, dt * 6);

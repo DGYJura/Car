@@ -17,10 +17,11 @@ button.main { background: #e8871e; font-weight: 700; width: 100%; margin-top: 8p
 #task { min-height: 40px; margin: 4px 0; }
 .bar { height: 6px; background: #151a20; border-radius: 3px; }
 .bar i { display: block; height: 100%; width: 0; background: #4cc36b; border-radius: 3px; }
-#scene { width: 100%; background: #3a424d; border-radius: 14px; touch-action: manipulation; }
-#scene .active { cursor: pointer; }
-#scene .glow { fill: none; stroke: #ffd23f; stroke-width: 3; animation: pulse 1s infinite alternate; }
-@keyframes pulse { to { opacity: .25; } }
+#stage { position: relative; }
+#scene { display: block; width: 100%; aspect-ratio: 1.2; background: #3a424d; border-radius: 14px; touch-action: none; cursor: grab; }
+#tray { position: absolute; top: 8px; left: 10px; font-size: 13px; pointer-events: none; }
+#camBtn { position: absolute; top: 6px; right: 6px; padding: 5px 9px; font-size: 12px; }
+#hintCam { display: block; text-align: center; opacity: .55; font-size: 11px; margin-top: 4px; }
 #msg { min-height: 42px; text-align: center; padding: 8px 4px; font-size: 14px; }
 #msg.bad { color: #ff7b72; }
 #msg.good { color: #6fe08d; }

@@ -26,3 +26,4 @@ body.touch #stick, body.touch #use { display:block; }
 #crouch { bottom:175px; }
 #torch { bottom:235px; }
 #diagBtn { bottom:295px; }
+#orders { bottom:355px; }

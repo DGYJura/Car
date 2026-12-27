@@ -134,10 +134,10 @@ const liftArms = new THREE.Group(); scene.add(liftArms);
   box(scene, 0.2, 2.7, 0.24, '#2e6fb7', x, 1.35, -0.75, 0.55, 0.4);
   box(scene, 0.55, 0.04, 0.6, '#1d466f', x, 0.02, -0.75, 0.6);
   const s = Math.sign(x);
-  [-0.55, 0.55].forEach(dz => {
-    const a = box(liftArms, 0.8, 0.06, 0.1, '#e8c547', s * 0.95, 0.19, -0.75 + dz / 2, 0.5);
-    a.rotation.y = s * Math.atan2(dz, 0.75);
-    cyl(liftArms, 0.07, 0.05, '#222', s * 0.6, 0.24, -0.75 + dz);
+  [-0.15, 1.2].forEach(dz => {          // лапи йдуть під пороги, оминаючи колеса
+    const arm = box(liftArms, Math.hypot(0.73, dz), 0.05, 0.09, '#e8c547', s * 0.965, 0.19, -0.75 + dz / 2, 0.5);
+    arm.rotation.y = Math.atan2(dz, s * 0.73);
+    cyl(liftArms, 0.065, 0.05, '#222', s * 0.6, 0.24, -0.75 + dz);
   });
 });
 const liftButton = new THREE.Group(); liftButton.position.set(1.38, 1.2, -0.6); scene.add(liftButton);
@@ -181,3 +181,39 @@ const pitHatch = box(scene, 1.05, 0.02, 0.7, '#000', 0, -0.03, -2.53);
 pitHatch.material = invisible(); pitHatch.castShadow = false; pitHatch.userData.pit = true;
 label(scene, 'Яма', 0, 0.45, -2.85, 0.4);
 const pitLight = new THREE.PointLight('#ffe2b8', 0.35, 4); pitLight.position.set(0, -0.4, 0); scene.add(pitLight);
+
+/* ---------- Декор гаража ---------- */
+function poster(x, y, z, ry, title, sub, color) {
+  const map = canvasTexture(256, 360, k => {
+    k.fillStyle = color; k.fillRect(0, 0, 256, 360); k.strokeStyle = '#fff'; k.lineWidth = 8; k.strokeRect(14, 14, 228, 332);
+    k.fillStyle = '#fff'; k.textAlign = 'center'; k.font = 'bold 42px system-ui'; k.fillText(title, 128, 150, 210);
+    k.font = '26px system-ui'; k.fillText(sub, 128, 220, 210);
+  });
+  plane(0.8, 1.1, new THREE.MeshStandardMaterial({ map }), x, y, z, ry);
+}
+poster(-2, 2.1, 5.96, Math.PI, 'МАСЛО', 'міняй вчасно', '#b3261e');
+poster(2, 2.1, 5.96, Math.PI, 'ГАЛЬМА', 'це життя', '#1d466f');
+poster(5.96, 2.2, -2.5, -Math.PI / 2, 'ШИНИ', 'перевір тиск', '#2f6b42');
+const clock = canvasTexture(256, 256, k => {
+  k.fillStyle = '#f4f1e8'; k.beginPath(); k.arc(128, 128, 120, 0, 7); k.fill(); k.lineWidth = 12; k.stroke();
+  for (let i = 0; i < 12; i++) k.fillRect(124 + Math.sin(i / 6 * Math.PI) * 98, 124 - Math.cos(i / 6 * Math.PI) * 98, 8, 8);
+  k.lineWidth = 9; k.beginPath(); k.moveTo(128, 50); k.lineTo(128, 128); k.lineTo(180, 150); k.stroke();
+});
+plane(0.6, 0.6, new THREE.MeshBasicMaterial({ map: clock, transparent: true }), 0, 2.6, 5.96, Math.PI);
+// компресор зі шлангом
+cylX(scene, 0.3, 1, '#b3261e', -4.6, 0.45, 5.2, 32, 0.5);
+box(scene, 0.45, 0.28, 0.35, '#2b3037', -4.6, 0.88, 5.2, 0.6);
+[-4.95, -4.25].forEach(x => box(scene, 0.08, 0.2, 0.4, '#222', x, 0.1, 5.2));
+tube(scene, [[-4.3, 0.9, 5.2], [-3.8, 0.1, 5], [-3, 0.03, 4.5], [-3.4, 0.03, 4]], 0.022, '#111');
+// вогнегасники
+[2.35, 2.7].forEach(x => { cyl(scene, 0.11, 0.5, '#c62828', x, 0.25, -5.75); cyl(scene, 0.035, 0.1, '#222', x, 0.55, -5.75); });
+// диван і столик з кавою
+box(scene, 1.6, 0.3, 0.7, '#3d5a80', 4.4, 0.3, 5.3, 0, 0.95);
+box(scene, 1.6, 0.6, 0.18, '#34506f', 4.4, 0.7, 5.62, 0, 0.95);
+[3.55, 5.25].forEach(x => box(scene, 0.16, 0.5, 0.7, '#2d4560', x, 0.4, 5.3, 0, 0.95));
+box(scene, 0.6, 0.04, 0.4, '#8a6238', 2.8, 0.45, 5.2); box(scene, 0.08, 0.44, 0.08, '#222', 2.8, 0.22, 5.2);
+[2.68, 2.92].forEach(x => cyl(scene, 0.045, 0.09, '#f4f1e8', x, 0.515, 5.2, 16));
+// каністри, конуси, труба під стелею
+[['#2f6b42', -5.7, -2], ['#b3261e', -5.7, -2.4], ['#e8c547', -5.7, -2.8]].forEach(([c, x, z]) => { rbox(scene, 0.18, 0.42, 0.3, 0.05, mat(c), x, 0.21, z); box(scene, 0.05, 0.06, 0.16, '#222', x, 0.45, z); });
+[[5.3, 3.8], [4.9, 4.2]].forEach(([x, z]) => { mesh(new THREE.ConeGeometry(0.16, 0.5, 20), mat('#e8671e'), scene, x, 0.27, z); box(scene, 0.34, 0.03, 0.34, '#222', x, 0.015, z); });
+cylZ(scene, 0.07, 11.8, '#8d96a1', 5.8, 3.4, 0, 16, 0.7);

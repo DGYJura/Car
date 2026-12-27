@@ -43,7 +43,11 @@ const bricks = canvasTexture(512, 512, (g, w, h) => {
   noise(g, w, h, 4000, 0.2);
 }, 5, 2);
 const plane = (w, h, material, x, y, z, ry = 0) => { const o = mesh(new THREE.PlaneGeometry(w, h), material, scene, x, y, z); o.rotation.y = ry; o.castShadow = false; return o; };
-plane(12, 12, new THREE.MeshStandardMaterial({ map: concrete, roughness: 0.75 }), 0, 0, 0).rotation.x = -Math.PI / 2;
+// підлога з отвором під оглядову яму
+const floorShape = new THREE.Shape([[-6, -6], [6, -6], [6, 6], [-6, 6]].map(p => new THREE.Vector2(...p)));
+floorShape.holes.push(new THREE.Path([[-0.55, -1.8], [-0.55, 2.9], [0.55, 2.9], [0.55, -1.8]].map(p => new THREE.Vector2(...p))));
+concrete.repeat.set(1 / 6, 1 / 6);
+mesh(new THREE.ShapeGeometry(floorShape), new THREE.MeshStandardMaterial({ map: concrete, roughness: 0.75 }), scene).rotation.x = -Math.PI / 2;
 const brickMat = new THREE.MeshStandardMaterial({ map: bricks, roughness: 0.95 });
 [[0, -6, 0], [0, 6, Math.PI], [-6, 0, Math.PI / 2], [6, 0, -Math.PI / 2]].forEach(([x, z, r]) => {
   plane(12, 4, brickMat, x, 2, z, r);
@@ -164,3 +168,16 @@ function toggleLights() {
   });
   beep(lightsOn ? 700 : 350);
 }
+
+shelf.position.x = 2.5;                 // стелаж біля стіни
+
+/* ---------- Оглядова яма ---------- */
+[-0.575, 0.575].forEach(x => box(scene, 0.05, 1.6, 4.75, '#5b6168', x, -0.81, -0.55, 0, 0.9));
+[-2.925, 1.825].forEach(z => box(scene, 1.2, 1.6, 0.05, '#4d535a', 0, -0.81, z, 0, 0.9));
+box(scene, 1.2, 0.05, 4.75, '#33383e', 0, -1.63, -0.55, 0, 1);
+[-0.59, 0.59].forEach(x => box(scene, 0.08, 0.02, 4.7, '#e8c547', x, 0.01, -0.55));
+for (let i = 0; i < 6; i++) box(scene, 1.05, 0.08, 0.14, '#8d96a1', 0, -0.2 - i * 0.26, -2.83 + i * 0.13, 0.6);
+const pitHatch = box(scene, 1.05, 0.02, 0.7, '#000', 0, -0.03, -2.53);
+pitHatch.material = invisible(); pitHatch.castShadow = false; pitHatch.userData.pit = true;
+label(scene, 'Яма', 0, 0.45, -2.85, 0.4);
+const pitLight = new THREE.PointLight('#ffe2b8', 0.35, 4); pitLight.position.set(0, -0.4, 0); scene.add(pitLight);

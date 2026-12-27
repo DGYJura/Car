@@ -82,7 +82,7 @@ box(scene, 1.3, 1, 0.55, '#b3261e', -3.3, 0.6, -5.65, 0.4, 0.35);
 for (let i = 0; i < 4; i++) { box(scene, 1.2, 0.2, 0.02, '#9c1f18', -3.3, 0.25 + i * 0.23, -5.36, 0.4); box(scene, 0.9, 0.025, 0.03, '#dfe5ec', -3.3, 0.31 + i * 0.23, -5.34, 0.8, 0.2); }
 // щит з інструментом на стіні
 box(scene, 0.05, 1.3, 2.8, '#a8895f', -5.95, 2, 0.8);
-for (let i = 0; i < 9; i++) { const g = toolModel(['k8', 'k10', 'k13', 'k15', 'k19'][i % 5]); g.rotation.z = -Math.PI / 2; g.rotation.y = Math.PI / 2; g.scale.setScalar(1.5); g.position.set(-5.9, 2.45, -0.4 + i * 0.3); scene.add(g); }
+for (let i = 0; i < 9; i++) { const g = toolModel(['k8', 'k10', 'k13', 'k15', 'k19'][i % 5]); g.rotation.z = -Math.PI / 2; g.scale.setScalar(1.5); g.position.set(-5.9, 2.45, -0.4 + i * 0.3); scene.add(g); }
 
 /* ---------- Верстак з інструментами ---------- */
 const bench = new THREE.Group(); scene.add(bench);
@@ -93,7 +93,8 @@ box(bench, 0.7, 0.04, 2.9, '#454d57', -3, 0.3, 0.8, 0.6);
 const invisible = () => new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
 Object.keys(TOOLS).filter(id => id !== 'hand').forEach((id, i) => {
   const z = -0.52 + i * 0.245;
-  const g = toolModel(id); g.position.set(-2.9, 0.93, z); bench.add(g);
+  const g = toolModel(id); g.position.set(-3.05, id === 'screw' ? 0.946 : id === 'scan' ? 0.915 : 0.925, z); bench.add(g);
+  if (id === 'plug') { g.rotation.x = Math.PI / 2; g.position.set(-3.05, 0.95, z - 0.07); }
   g.scale.setScalar(1.15);
   Object.assign(box(g, 0.36, 0.09, 0.19, '#000', 0.12, 0.03, 0), { castShadow: false, material: invisible() });
   g.traverse(o => o.userData.tool = id);
@@ -126,19 +127,40 @@ label(shelf, 'Нові запчастини', 2.75, 1.35, 1.2, 0.7);
 /* ---------- Підйомник ---------- */
 const liftArms = new THREE.Group(); scene.add(liftArms);
 [-1.38, 1.38].forEach(x => {
-  box(scene, 0.2, 2.7, 0.24, '#2e6fb7', x, 1.35, -0.2, 0.55, 0.4);
-  box(scene, 0.55, 0.04, 0.6, '#1d466f', x, 0.02, -0.2, 0.6);
+  box(scene, 0.2, 2.7, 0.24, '#2e6fb7', x, 1.35, -0.75, 0.55, 0.4);
+  box(scene, 0.55, 0.04, 0.6, '#1d466f', x, 0.02, -0.75, 0.6);
   const s = Math.sign(x);
   [-0.55, 0.55].forEach(dz => {
-    const a = box(liftArms, 0.8, 0.06, 0.1, '#e8c547', s * 0.95, 0.19, -0.2 + dz / 2, 0.5);
+    const a = box(liftArms, 0.8, 0.06, 0.1, '#e8c547', s * 0.95, 0.19, -0.75 + dz / 2, 0.5);
     a.rotation.y = s * Math.atan2(dz, 0.75);
-    cyl(liftArms, 0.07, 0.05, '#222', s * 0.6, 0.24, -0.2 + dz);
+    cyl(liftArms, 0.07, 0.05, '#222', s * 0.6, 0.24, -0.75 + dz);
   });
 });
-const liftButton = new THREE.Group(); liftButton.position.set(1.38, 1.2, -0.05); scene.add(liftButton);
+const liftButton = new THREE.Group(); liftButton.position.set(1.38, 1.2, -0.6); scene.add(liftButton);
 box(liftButton, 0.18, 0.28, 0.08, '#e8c547', 0, 0, 0);
 cylZ(liftButton, 0.05, 0.05, '#c62828', 0, 0.03, 0.055);
 liftButton.traverse(o => o.userData.lift = true);
-label(scene, 'Підйомник', 1.38, 1.5, 0, 0.4);
+label(scene, 'Підйомник', 1.38, 1.5, -0.55, 0.4);
 
 const held = new THREE.Group(); held.position.set(0.28, -0.25, -0.52); camera.add(held);
+
+/* ---------- Ліхтарик і вимикач світла ---------- */
+const torch = new THREE.SpotLight('#fff6e0', 0, 6, 0.45, 0.5);
+torch.target.position.set(0, 0, -1); camera.add(torch, torch.target);
+const flash = () => { torch.intensity = torch.intensity ? 0 : 1.4; beep(500); };
+const lightSwitch = new THREE.Group(); lightSwitch.position.set(5.95, 1.35, 3); scene.add(lightSwitch);
+box(lightSwitch, 0.06, 0.24, 0.18, '#e8e8e8', 0, 0, 0);
+box(lightSwitch, 0.04, 0.1, 0.07, '#c62828', -0.04, 0, 0);
+lightSwitch.traverse(o => o.userData.lightSwitch = true);
+label(scene, 'Світло', 5.85, 1.65, 3, 0.4);
+let lightsOn = true;
+function toggleLights() {
+  lightsOn = !lightsOn;
+  scene.traverse(o => {
+    if (o.isHemisphereLight) o.intensity = lightsOn ? 0.9 : 0.15;
+    if (o.isDirectionalLight) o.intensity = lightsOn ? 0.8 : 0.03;
+    if (o.isPointLight) o.intensity = lightsOn ? 0.35 : 0;
+    if (o.geometry?.parameters?.depth === 1.1) o.material.color.set(lightsOn ? '#fffbea' : '#333333');
+  });
+  beep(lightsOn ? 700 : 350);
+}

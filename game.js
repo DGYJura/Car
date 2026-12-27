@@ -69,8 +69,9 @@ function startJob(j) {
   // збираємо повний список: розбирання + збирання у зворотному порядку
   const out = j.steps.map((s, i) => ({ ...s, i, dir: 'out' })).filter(s => s.t !== 'hold' || s.out);
   const back = j.steps.map((s, i) => ({ ...s, i, dir: 'in' })).filter(s => s.t !== 'hold' || s.back).reverse();
+  const staged = back.flatMap(s => s.stages ? s.stages.map((nm, n) => ({ ...s, nm, stage: n })) : [s]);
   W = {
-    queue: [...out, ...back], pos: 0, mistakes: 0, tool: 'hand', bolt: null,
+    queue: [...out, ...staged], tray: 0, pos: 0, mistakes: 0, tool: 'hand', bolt: null,
     // installed[i] — що зараз стоїть на машині
     installed: j.steps.map(s => s.t === 'bolt' ? s.at.map(() => true) : [true]),
     rust: new Set(),
@@ -105,6 +106,8 @@ function setupStep() {
     hold: '',
   }[s.t];
   $('task').textContent = s.t === 'hold' ? (out ? s.out : s.back) : `${verb} ${s.name}`;
+  if (s.stages && !out) $('task').textContent += ` (прохід ${s.stage + 1} з ${s.stages.length}: ${s.nm} Нм)`;
+  if (s.seq) $('task').textContent += out ? ' · від країв до центру' : ' · від центру до країв';
   $('progress').style.width = (W.pos / W.queue.length * 100) + '%';
   if (s.t === 'hold') holdButton(s);
   renderTools();
@@ -128,7 +131,7 @@ function boltSvg(s, x, y, rusty) {
   const r = s.big ? 30 : 13;
   const pts = ring(x, y, r, 6).map(p => p.join(',')).join(' ');
   const inner = s.tool === 'screw' ? `<path d="M${x - 7} ${y}H${x + 7}M${x} ${y - 7}V${y + 7}" stroke="#222" stroke-width="3"/>` : circ(x, y, r / 3, '#777');
-  return `<polygon points="${pts}" fill="${rusty ? '#a5561f' : s.big ? '#2e6fb7' : '#d8dde3'}" stroke="#222" stroke-width="2"/>${inner}`;
+  return `${circ(x, y, r + 3, '#555d68')}<polygon points="${pts}" fill="${rusty ? 'url(#rust)' : s.big ? '#2e6fb7' : 'url(#chrome)'}" stroke="#222" stroke-width="2"/>${inner}`;
 }
 
 function renderScene() {
@@ -151,10 +154,11 @@ function renderScene() {
         if (!on && !todo) return;
         const attr = todo ? `class="active" data-bolt="${k}"` : '';
         const body = on ? boltSvg(s, x, y, W.rust.has(i + ':' + k)) : `<circle cx="${x}" cy="${y}" r="10" fill="#111"/>`;
-        html += `<g ${attr}>${body}${todo ? `<circle class="glow" cx="${x}" cy="${y}" r="${s.big ? 36 : 19}"/><circle cx="${x}" cy="${y}" r="19" fill="transparent"/>` : ''}</g>`;
+        html += `<g ${attr}>${body}${todo ? `<circle class="glow" cx="${x}" cy="${y}" r="${s.big ? 36 : 19}" ${W.bolt === k ? 'style="stroke:#fff;animation:none"' : W.hint === k ? 'style="stroke:#4cff7a;stroke-width:6"' : ''}/><circle cx="${x}" cy="${y}" r="19" fill="transparent"/>` : ''}</g>`;
       });
     }
   }
+  if (W.tray) html += `<text x="352" y="16" fill="#fff" font-size="12" text-anchor="end">🔩 у лотку: ${W.tray}</text>`;
   $('scene').innerHTML = html;
 }
 
@@ -196,8 +200,18 @@ function pickBolt(k) {
     const want = [0, 2, 4, 1, 3][n - W.todo.length];
     if (k !== want) return mistake('Не по порядку! Тягни зіркою: верхня, далі через одну.');
   }
+  if (s.t === 'bolt' && s.seq) {
+    const order = s.dir === 'in' ? s.seq : [...s.seq].reverse();
+    if (k !== order[bolt.at.length - W.todo.length]) {
+      W.hint = order[bolt.at.length - W.todo.length]; renderScene();
+      return mistake('Не той болт, деталь поведе! Правильний блимає зеленим.');
+    }
+  }
+  W.hint = null;
   W.bolt = k;
+  renderScene();
   dial(s, idx, k);
+  $('dial').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
 
 /* ---------- Коло для крутіння ---------- */
@@ -205,14 +219,19 @@ function dial(s, idx, k) {
   const out = s.dir === 'out';
   const crack = s.t === 'crack';
   const impact = S.up.impact ? 0.5 : 1;
-  const freeTurns = crack ? (out ? 0.5 : 0) : s.turns * impact;
+  const freeTurns = crack ? (out ? 0.5 : 0) : s.stage ? 0 : s.turns * impact;
   const nm = out ? 0 : s.nm;
   const TQ = 0.6; // обертів затяжки до потрібного моменту
   const max = freeTurns + (nm ? TQ * 1.5 : 0);
   let turns = 0, angle = 0, last = null, finished = false;
 
   $('action').innerHTML = `${nm ? '<div id="gauge"><i class="zone"></i><i class="val"></i></div>' : ''}
-    <div id="dial"><div id="handle"></div><div id="dialText"></div></div>`;
+    <div id="dial"><svg id="handle" viewBox="-102 -102 204 204">
+      <polygon points="${ring(0, 0, 30, 6).join(' ')}" fill="url(#steel)" stroke="#222" stroke-width="3"/>
+      <path d="M27 -13 L76 -9 A15 15 0 1 1 76 9 L27 13 L38 0 Z" fill="url(#chrome)" stroke="#333" stroke-width="2"/>
+      <circle cx="80" cy="0" r="6" fill="#586475"/>
+      <text x="55" y="4" font-size="11" text-anchor="middle" fill="#222">${TOOLS.find(t => t.id === W.tool).size || ''}</text>
+    </svg><div id="dialText"></div></div>`;
   say(out ? 'Крути по колу ПРОТИ годинникової ↺' : nm ? `Крути за годинниковою ↻ до ${nm} Нм і відпусти.` : 'Крути за годинниковою ↻');
   const el = $('dial');
   if (nm) {
@@ -230,6 +249,9 @@ function dial(s, idx, k) {
 
   const done = () => {
     finished = true;
+    W.bolt = null;
+    if (!crack && !s.stage) W.tray = Math.max(0, W.tray + (out ? 1 : -1));
+    navigator.vibrate?.(30);
     W.todo = W.todo.filter(x => x !== k);
     if (!crack) W.installed[idx][k] = !out;
     $('action').innerHTML = '';
@@ -322,7 +344,7 @@ $('manualBtn').onclick = () => {
   const rows = job.steps.filter(s => s.t === 'bolt').map(s => {
     const crack = job.steps.find(c => c.t === 'crack' && job.steps[c.ref] === s);
     const nm = crack ? crack.nm : s.nm;
-    return `<tr><td>${s.name}</td><td>${TOOLS.find(t => t.id === s.tool).name}</td><td>${nm} Нм</td></tr>`;
+    return `<tr><td>${s.name}</td><td>${TOOLS.find(t => t.id === s.tool).name}</td><td>${s.stages ? s.stages.join(' → ') : nm} Нм${s.seq ? '<br>від центру до країв' : ''}</td></tr>`;
   }).join('');
   modal(`<h2>📖 ${job.title}</h2><table><tr><th>Кріплення</th><th>Інструмент</th><th>Момент</th></tr>${rows}</table>
     <p>Відкручують ↺, закручують ↻. Деталі беруть руками.</p><button class="main" id="ok">Закрити</button>`);

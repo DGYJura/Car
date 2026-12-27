@@ -81,6 +81,7 @@ function startJob(j) {
       s.at.forEach((_, k) => { if (Math.random() < 0.12) W.rust.add(i + ':' + k); });
   });
   $('garage').classList.add('hidden');
+  View.reset();
   $('work').classList.remove('hidden');
   say('Вибери інструмент і натисни на підсвічену деталь.');
   setupStep();
@@ -127,52 +128,18 @@ function renderTools() {
   });
 }
 
-function boltSvg(s, x, y, rusty) {
-  const r = s.big ? 30 : 13;
-  const pts = ring(x, y, r, 6).map(p => p.join(',')).join(' ');
-  const inner = s.tool === 'screw' ? `<path d="M${x - 7} ${y}H${x + 7}M${x} ${y - 7}V${y + 7}" stroke="#222" stroke-width="3"/>` : circ(x, y, r / 3, '#777');
-  return `${circ(x, y, r + 3, '#555d68')}<polygon points="${pts}" fill="${rusty ? 'url(#rust)' : s.big ? '#2e6fb7' : 'url(#chrome)'}" stroke="#222" stroke-width="2"/>${inner}`;
-}
+function renderScene() { View.render(); }
 
-function renderScene() {
-  const cur = step();
-  let html = job.bg;
-  // глибші деталі малюємо першими
-  for (let i = job.steps.length - 1; i >= 0; i--) {
-    const s = job.steps[i];
-    if (s.t === 'part') {
-      const here = cur.t === 'part' && cur.i === i;
-      if (W.installed[i][0]) html += `<g class="${here ? 'active' : ''}" ${here ? 'data-part="1"' : ''}>${s.svg}</g>`;
-      else if (here) html += `<g class="active" data-part="1" opacity=".35">${s.svg}</g>`;
-    }
-    if (s.t === 'bolt') {
-      s.at.forEach(([x, y], k) => {
-        const crackHere = cur.t === 'crack' && cur.ref === i;
-        const here = (cur.t === 'bolt' && cur.i === i) || crackHere;
-        const todo = here && W.todo.includes(k);
-        const on = W.installed[i][k];
-        if (!on && !todo) return;
-        const attr = todo ? `class="active" data-bolt="${k}"` : '';
-        const body = on ? boltSvg(s, x, y, W.rust.has(i + ':' + k)) : `<circle cx="${x}" cy="${y}" r="10" fill="#111"/>`;
-        html += `<g ${attr}>${body}${todo ? `<circle class="glow" cx="${x}" cy="${y}" r="${s.big ? 36 : 19}" ${W.bolt === k ? 'style="stroke:#fff;animation:none"' : W.hint === k ? 'style="stroke:#4cff7a;stroke-width:6"' : ''}/><circle cx="${x}" cy="${y}" r="19" fill="transparent"/>` : ''}</g>`;
-      });
-    }
-  }
-  if (W.tray) html += `<text x="352" y="16" fill="#fff" font-size="12" text-anchor="end">🔩 у лотку: ${W.tray}</text>`;
-  $('scene').innerHTML = html;
+function partClick() {
+  const s = step();
+  if (!s || s.t !== 'part') return;
+  if (W.tool !== 'hand') return say('Деталь знімають і ставлять руками. Вибери ✋ Руки.', 'bad');
+  const out = s.dir === 'out';
+  W.installed[s.i][0] = !out;
+  say(out ? (s.replace ? 'Стара деталь іде на викид.' : 'Знято. Поклав на верстак.') : 'Стала на місце!', 'good');
+  next();
+  if (out) View.fly(s.i); else View.drop(s.i);
 }
-
-$('scene').addEventListener('click', e => {
-  const b = e.target.closest('[data-bolt]');
-  if (b) return pickBolt(+b.dataset.bolt);
-  if (e.target.closest('[data-part]')) {
-    const s = step();
-    if (W.tool !== 'hand') return say('Деталь знімають і ставлять руками. Вибери ✋ Руки.', 'bad');
-    W.installed[s.i][0] = s.dir === 'in';
-    say(s.dir === 'out' ? (s.replace ? 'Стара деталь іде на викид.' : 'Знято. Поклав на верстак.') : 'Стала на місце!', 'good');
-    next();
-  }
-});
 
 function mistake(t) { W.mistakes++; beep(150, 0.2); say(t, 'bad'); }
 
@@ -276,6 +243,7 @@ function dial(s, idx, k) {
       turns = 0;
       mistake('ХРУСЬ! Перетягнув і зірвав різьбу. Новий болт −100 грн. Крути спочатку.');
     }
+    View.turn(d, nm || !crack ? (out ? Math.min(1, turns / (freeTurns || 1)) : freeTurns ? 1 - Math.min(1, turns / freeTurns) : 0) : 0);
     draw();
   };
 
@@ -362,6 +330,7 @@ function shop() {
   $('ok').onclick = closeModal;
 }
 $('shopBtn').onclick = shop;
+$('camBtn').onclick = View.reset;
 
 save();
 newClient();

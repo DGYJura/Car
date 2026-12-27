@@ -71,7 +71,7 @@ function hud() {
       else t = p.aside ? `Постав на місце: ${p.name}` : p.replace ? `Візьми НОВУ деталь з полиці і постав: ${p.name}` : `Забери з верстака і постав: ${p.name}`;
     }
   }
-  $('hud').innerHTML = `💰 ${money} грн · ✅ ${done}<br><b>${job.title}</b><br>${!hoodOpen && s && underHood() ? 'Підніми капот' : t}<br><small>${Math.round(pos / queue.length * 100)}% · помилок ${mistakes}</small>`;
+  $('hud').innerHTML = `💰 ${money} грн · ✅ ${done}<br><b>${job.title}</b><br>${!hoodOpen && s && underHood() ? 'Підніми капот' : t}<br><div class="prog"><i style="width:${Math.round(pos / queue.length * 100)}%"></i></div><small>${Math.round(pos / queue.length * 100)}% · помилок ${mistakes}</small>`;
 }
 
 function renderBar() {
@@ -295,7 +295,7 @@ function updateGhost() {
 function modal(html) { $('card').innerHTML = html; $('modal').classList.remove('hidden'); document.exitPointerLock?.(); }
 const closeModal = () => $('modal').classList.add('hidden');
 function newClient() {
-  modal(`<h2>📋 Замовлення</h2>${JOBS.map((j, i) => `<button data-i="${i}">«${j.say}» ${j.pay} грн</button>`).join('')}<p><small>WASD — ходити, E або клік — дія, C — присісти, вийти з салону чи ями, F — ліхтарик, Q — діагноз, N — замовлення, колесо миші — зум.</small></p>`);
+  modal(`<h2>Замовлення</h2><div class="orders">${JOBS.map((j, i) => `<button data-i="${i}"><span>«${j.say}»</span><b>${j.pay} грн</b></button>`).join('')}</div><p><small>WASD — ходити, E або клік — дія, C — присісти, вийти з салону чи ями, F — ліхтарик, Q — діагноз, N — замовлення, колесо миші — зум.</small></p>`);
   $('card').querySelectorAll('[data-i]').forEach(b => b.onclick = () => {
     const j = JOBS[b.dataset.i]; j.bonus = 200;
     carry = null; refreshHeld(); startJob(j); closeModal();
@@ -359,6 +359,7 @@ function crouchKey() {
 }
 [['crouch', crouchKey], ['torch', flash], ['diagBtn', diagnose], ['orders', newClient]].forEach(([id, fn]) => $(id).onclick = () => { fn(); $(id).blur(); });
 addEventListener('wheel', e => {
+  if (!$('modal').classList.contains('hidden')) return;
   camera.fov = Math.max(25, Math.min(85, camera.fov + Math.sign(e.deltaY) * 5));
   camera.updateProjectionMatrix();
   held.visible = camera.fov > 55;       // щоб інструмент не закривав огляд
@@ -402,7 +403,7 @@ $('use').onpointerup = $('use').onpointercancel = release;
 addEventListener('contextmenu', e => e.preventDefault());
 
 // стіни та предмети, крізь які не пройти: [x1, x2, z1, z2]
-const SOLID = [[-1.05, 1.05, -2.15, 2.15], [-3.45, -2.55, -0.75, 2.35], [-3.25, -2.55, 2.55, 3.25], [5.25, 5.95, 0.35, 2.05], [-0.6, 0.6, -2.9, -2.15], [-1.5, -1.26, -0.9, -0.6], [1.26, 1.5, -0.9, -0.6], [-4, -2.6, -6, -5.3]];
+const SOLID = [[-1.05, 1.05, -2.15, 2.15], [-3.45, -2.55, -0.75, 2.35], [-3.25, -2.55, 2.55, 3.25], [5.25, 5.95, 0.35, 2.05], [-0.6, 0.6, -2.9, -2.15], [-1.5, -1.26, -0.9, -0.6], [1.26, 1.5, -0.9, -0.6], [-4, -2.6, -6, -5.3], [-5.2, -4, 4.8, 5.6], [3.45, 5.35, 4.9, 5.8], [2.5, 3.1, 5, 5.4]];
 const blocked = (x, z) => Math.abs(x) > 5.6 || Math.abs(z) > 5.6 || SOLID.some(([a, b, c, d]) => x > a - 0.2 && x < b + 0.2 && z > c - 0.2 && z < d + 0.2);
 function walk(dt) {
   if (sitting) return;
